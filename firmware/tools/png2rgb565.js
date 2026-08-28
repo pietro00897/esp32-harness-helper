@@ -5,13 +5,13 @@ const zlib = require('zlib');
 
 function lerPNG(caminho) {
   const b = fs.readFileSync(caminho);
-  let o = 8, idat = [], W = 0, H = 0, tipoCor = 0, prof = 0;
+  let o = 8, idat = [], W = 0, H = 0, tipoCor = 0, prof = 0, entrelacado = 0;
   while (o < b.length) {
     const len = b.readUInt32BE(o);
     const tipo = b.toString('ascii', o + 4, o + 8);
     if (tipo === 'IHDR') {
       W = b.readUInt32BE(o + 8); H = b.readUInt32BE(o + 12);
-      prof = b[o + 16]; tipoCor = b[o + 17];
+      prof = b[o + 16]; tipoCor = b[o + 17]; entrelacado = b[o + 20];
     } else if (tipo === 'IDAT') {
       idat.push(b.slice(o + 8, o + 8 + len));
     }
@@ -19,6 +19,9 @@ function lerPNG(caminho) {
   }
   if (prof !== 8 || tipoCor !== 6) {
     throw new Error(`${caminho}: esperado RGBA 8 bits (color=6 depth=8), veio color=${tipoCor} depth=${prof}`);
+  }
+  if (entrelacado !== 0) {
+    throw new Error(`${caminho}: PNG entrelacado (Adam7) nao e suportado por este conversor`);
   }
   const raw = zlib.inflateSync(Buffer.concat(idat));
   const bpp = 4, stride = W * bpp;
