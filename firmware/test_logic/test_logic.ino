@@ -38,6 +38,9 @@ void setup() {
   HB_CHECK(hb::contagemRegressiva(300)  == "5m",   "regressiva 5m");
   HB_CHECK(hb::contagemRegressiva(0)    == "agora","regressiva zero");
   HB_CHECK(hb::contagemRegressiva(-10)  == "agora","regressiva passada");
+  // 3000000000 h alem do limite de int32 (~2147483647): a truncagem antiga
+  // para (int) faria isso dar overflow. 3000000000*3600 + 1800s => "3000000000h30".
+  HB_CHECK(hb::contagemRegressiva(10800000001800LL) == "3000000000h30", "regressiva alem de int32");
 
   // format.h :: truncar
   HB_CHECK(hb::truncar("Esp32", 10)            == "Esp32",      "truncar curto");

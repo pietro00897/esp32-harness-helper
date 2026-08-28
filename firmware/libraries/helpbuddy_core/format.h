@@ -28,8 +28,8 @@ inline std::string contagemRegressiva(int64_t segundos) {
   if (segundos < 3600) {
     snprintf(buf, sizeof(buf), "%dm", (int)(segundos / 60));
   } else {
-    snprintf(buf, sizeof(buf), "%dh%02d",
-             (int)(segundos / 3600), (int)((segundos % 3600) / 60));
+    snprintf(buf, sizeof(buf), "%lldh%02d",
+             (long long)(segundos / 3600), (int)((segundos % 3600) / 60));
   }
   return std::string(buf);
 }
