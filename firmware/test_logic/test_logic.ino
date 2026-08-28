@@ -1,5 +1,6 @@
 #include "format.h"
 #include "agent_state.h"
+#include "protocol.h"
 
 static int hb_total = 0;
 static int hb_falhas = 0;
@@ -97,6 +98,60 @@ void setup() {
     hb::AppState r2 = hb::aplicarTempo(r, 1500, 1000);
     HB_CHECK(r2.claude.state == hb::State::DISCONNECTED, "continua desconectado");
     HB_CHECK(r2.claude.since == 1200, "since nao reseta a cada frame ja desconectado");
+  }
+
+  // protocol.h :: caminho completo
+  {
+    const char* j = "{\"t\":1756400000,\"agents\":{"
+      "\"claude\":{\"state\":\"WORKING\",\"since\":1756399880,\"tool\":\"Bash\","
+        "\"project\":\"Esp32\",\"sessions\":2,\"model\":\"Opus 5\",\"context_pct\":34,"
+        "\"usage\":{\"session_pct\":62,\"resets_at\":1756412400,\"week_pct\":41}},"
+      "\"hermes\":{\"state\":\"IDLE\",\"since\":1756398000,\"model\":\"Hermes 4 70B\","
+        "\"context_pct\":12,\"sessions\":0}}}";
+    hb::AppState s;
+    HB_CHECK(hb::parsear(j, strlen(j), s), "parse valido");
+    HB_CHECK(s.claude.state == hb::State::WORKING, "claude WORKING");
+    HB_CHECK(s.claude.tool == "Bash",              "claude tool");
+    HB_CHECK(s.claude.project == "Esp32",          "claude project");
+    HB_CHECK(s.claude.sessions == 2,               "claude sessions");
+    HB_CHECK(s.claude.contextPct == 34,            "claude contexto");
+    HB_CHECK(s.claude.usage.presente,              "claude usage presente");
+    HB_CHECK(s.claude.usage.sessionPct == 62,      "claude usage 62");
+    HB_CHECK(s.claude.usage.resetsAt == 1756412400,"claude resets_at");
+    HB_CHECK(s.recebidoEm == 1756400000,           "timestamp da mensagem");
+  }
+
+  // Campos ausentes sao legitimos
+  {
+    const char* j = "{\"t\":100,\"agents\":{"
+      "\"claude\":{\"state\":\"IDLE\",\"since\":50},"
+      "\"hermes\":{\"state\":\"IDLE\",\"since\":50}}}";
+    hb::AppState s;
+    HB_CHECK(hb::parsear(j, strlen(j), s),   "parse minimo");
+    HB_CHECK(s.claude.tool.empty(),          "tool ausente vira vazio");
+    HB_CHECK(s.claude.contextPct == -1,      "contexto ausente vira -1");
+    HB_CHECK(s.claude.usage.presente == false, "usage ausente");
+    HB_CHECK(s.hermes.usage.presente == false, "hermes nunca tem usage");
+  }
+
+  // Estado desconhecido nao derruba o parse: vira DISCONNECTED
+  {
+    const char* j = "{\"t\":100,\"agents\":{\"claude\":{\"state\":\"BANANA\",\"since\":1},"
+                    "\"hermes\":{\"state\":\"IDLE\",\"since\":1}}}";
+    hb::AppState s;
+    HB_CHECK(hb::parsear(j, strlen(j), s), "parse com estado invalido");
+    HB_CHECK(s.claude.state == hb::State::DISCONNECTED, "estado invalido vira DISCONNECTED");
+  }
+
+  // JSON invalido nao modifica o destino
+  {
+    hb::AppState s;
+    s.claude.state = hb::State::WORKING;
+    s.claude.tool = "Edit";
+    const char* lixo = "{isso nao e json";
+    HB_CHECK(hb::parsear(lixo, strlen(lixo), s) == false, "json invalido recusado");
+    HB_CHECK(s.claude.state == hb::State::WORKING, "estado anterior preservado");
+    HB_CHECK(s.claude.tool == "Edit",              "tool anterior preservada");
   }
 
   HB_REPORT();
