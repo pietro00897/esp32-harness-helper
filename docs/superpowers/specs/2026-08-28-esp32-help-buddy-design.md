@@ -240,7 +240,8 @@ olhada, sem competir.
 - **Claude** — quente e orgânico: coral `#D97757`, creme `#F0EEE6`, pixel art
   8-bit, o caranguejo **Clawd** (mascote do Claude Code).
 - **Hermes** — frio e nobre: **azul profundo e dourado**, tirados do próprio
-  mascote oficial (um cavaleiro de elmo alado com caduceu, em pixel art). Azul
+  mascote oficial (um cavaleiro de elmo alado com caduceu, em ilustração
+  desenhada — ver "Origem dos assets"). Azul
   frio contra o coral quente do Claude é o contraste máximo possível entre as
   duas telas.
 
@@ -285,9 +286,20 @@ parada). Ele não tem `PRECISA_DE_VOCE` — ver "Modelo de estado".
 **Origem dos assets:**
 
 - **Hermes** — 8 frames PNG de 560x500 com transparência, mais uma spritesheet,
-  em `AppData\Local\hermes\hermes-agent\apps\desktop\public\`. A arte nativa
-  aparenta ser ~112x100 ampliada 5x; se confirmado, reduzir por exatamente 5
-  devolve o pixel art original sem interpolação, num tamanho que já serve à tela.
+  em `AppData\Local\hermes\hermes-agent\apps\desktop\public\`. **Medido em
+  2026-08-28: não é pixel art ampliada.** A suposição de que seria uma arte de
+  112x100 escalada 5x foi testada e rejeitada — 80,5% dos blocos 5x5 são
+  uniformes, mas os blocos de borda têm gradientes de anti-aliasing pixel a
+  pixel, incompatíveis com nearest-neighbor. É ilustração nativa em alta
+  resolução. A redução para 112x100 usa **média ponderada por alfa** (filtro de
+  área), não amostragem.
+
+  Consequência de design, a julgar com a tela acesa: o Hermes renderiza como
+  ilustração suave reduzida, enquanto o Clawd renderiza como pixel art 8-bit
+  nítida. As duas telas terão linguagens visuais diferentes. Isso pode passar
+  como identidade própria de cada agente ou parecer incoerente — a decisão
+  precisa do hardware ligado, e as saídas são redesenhar o Hermes como pixel
+  art ou aceitar a divergência.
 - **Clawd** — **desenhado do zero em pixel art**, no estilo 8-bit laranja do
   original. Não existe spritesheet oficial publicada pela Anthropic.
 
