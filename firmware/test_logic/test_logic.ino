@@ -1,6 +1,7 @@
 #include "format.h"
 #include "agent_state.h"
 #include "protocol.h"
+#include "gesture.h"
 
 static int hb_total = 0;
 static int hb_falhas = 0;
@@ -152,6 +153,56 @@ void setup() {
     HB_CHECK(hb::parsear(lixo, strlen(lixo), s) == false, "json invalido recusado");
     HB_CHECK(s.claude.state == hb::State::WORKING, "estado anterior preservado");
     HB_CHECK(s.claude.tool == "Edit",              "tool anterior preservada");
+  }
+
+  // gesture.h :: swipe para a esquerda (dedo vai da direita para a esquerda)
+  {
+    hb::DetectorGesto d;
+    HB_CHECK(d.alimentar(200, 160, 1800,   0) == hb::Gesto::NENHUM, "swipe: toque inicial");
+    HB_CHECK(d.alimentar(150, 160, 1800,  60) == hb::Gesto::NENHUM, "swipe: meio");
+    HB_CHECK(d.alimentar( 40, 162, 1800, 120) == hb::Gesto::NENHUM, "swipe: fim do arrasto");
+    HB_CHECK(d.alimentar(  0,   0,    0, 160) == hb::Gesto::SWIPE_ESQ, "swipe esquerda ao soltar");
+  }
+
+  // swipe para a direita
+  {
+    hb::DetectorGesto d;
+    d.alimentar( 40, 160, 1800,   0);
+    d.alimentar(200, 160, 1800, 120);
+    HB_CHECK(d.alimentar(0, 0, 0, 160) == hb::Gesto::SWIPE_DIR, "swipe direita");
+  }
+
+  // toque simples: pouco deslocamento, solta rapido
+  {
+    hb::DetectorGesto d;
+    d.alimentar(120, 200, 1800,   0);
+    d.alimentar(123, 202, 1800,  80);
+    HB_CHECK(d.alimentar(0, 0, 0, 120) == hb::Gesto::TOQUE, "toque simples");
+  }
+
+  // toque longo: parado, passa de 2000 ms, dispara SEM soltar
+  {
+    hb::DetectorGesto d;
+    d.alimentar(120, 200, 1800,    0);
+    HB_CHECK(d.alimentar(121, 201, 1800, 1999) == hb::Gesto::NENHUM,      "longo ainda nao");
+    HB_CHECK(d.alimentar(121, 201, 1800, 2000) == hb::Gesto::TOQUE_LONGO, "toque longo dispara");
+    HB_CHECK(d.alimentar(121, 201, 1800, 2500) == hb::Gesto::NENHUM,      "longo nao repete");
+    HB_CHECK(d.alimentar(0, 0, 0, 2600)        == hb::Gesto::NENHUM,      "soltar apos longo e mudo");
+  }
+
+  // movimento vertical nao vira swipe horizontal
+  {
+    hb::DetectorGesto d;
+    d.alimentar(120,  40, 1800,   0);
+    d.alimentar(122, 280, 1800, 120);
+    HB_CHECK(d.alimentar(0, 0, 0, 160) == hb::Gesto::TOQUE, "arrasto vertical vira toque");
+  }
+
+  // ruido abaixo do limiar e ignorado
+  {
+    hb::DetectorGesto d;
+    HB_CHECK(d.alimentar(120, 200, 300, 0) == hb::Gesto::NENHUM, "z abaixo do limiar");
+    HB_CHECK(d.alimentar(0, 0, 0, 50)      == hb::Gesto::NENHUM, "soltar sem toque");
   }
 
   HB_REPORT();
