@@ -59,8 +59,14 @@ inline AppState aplicarTempo(AppState s, uint32_t agoraEpoch,
   const bool vivo = (agoraEpoch < epochUltimaMensagem + kTimeoutDaemon);
   s.conectado = vivo;
   if (!vivo) {
-    s.claude.state = State::DISCONNECTED;
-    s.hermes.state = State::DISCONNECTED;
+    if (s.claude.state != State::DISCONNECTED) {
+      s.claude.state = State::DISCONNECTED;
+      s.claude.since = agoraEpoch;
+    }
+    if (s.hermes.state != State::DISCONNECTED) {
+      s.hermes.state = State::DISCONNECTED;
+      s.hermes.since = agoraEpoch;
+    }
     return s;
   }
   s.claude.state = estadoEfetivo(s.claude, agoraEpoch);

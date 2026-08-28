@@ -84,12 +84,19 @@ void setup() {
     HB_CHECK(morto.conectado == false,                      "30s marca desconectado");
   }
 
-  // Timeout tem precedencia sobre o decaimento
+  // Timeout tem precedencia sobre o decaimento, e "since" marca a transicao
+  // para DISCONNECTED (nao o instante de um estado anterior, nem e resetado
+  // a cada chamada subsequente enquanto ja desconectado).
   {
     hb::AppState s;
     s.claude.state = hb::State::DONE; s.claude.since = 1000;
     hb::AppState r = hb::aplicarTempo(s, 1200, 1000);
     HB_CHECK(r.claude.state == hb::State::DISCONNECTED, "timeout vence decaimento");
+    HB_CHECK(r.claude.since == 1200, "since marca o instante da transicao para DISCONNECTED");
+
+    hb::AppState r2 = hb::aplicarTempo(r, 1500, 1000);
+    HB_CHECK(r2.claude.state == hb::State::DISCONNECTED, "continua desconectado");
+    HB_CHECK(r2.claude.since == 1200, "since nao reseta a cada frame ja desconectado");
   }
 
   HB_REPORT();
