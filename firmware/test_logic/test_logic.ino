@@ -1,4 +1,5 @@
 #include "format.h"
+#include "agent_state.h"
 
 static int hb_total = 0;
 static int hb_falhas = 0;
@@ -46,6 +47,50 @@ void setup() {
   HB_CHECK(hb::truncar("Esp32", 10)            == "Esp32",      "truncar curto");
   HB_CHECK(hb::truncar("AtendimentoGabriel", 8)== "Atendim~",   "truncar longo");
   HB_CHECK(hb::truncar("", 5)                  == "",           "truncar vazio");
+
+  // agent_state.h :: decaimento de DONE
+  {
+    hb::AgentState a;
+    a.state = hb::State::DONE;
+    a.since = 1000;
+    HB_CHECK(hb::estadoEfetivo(a, 1000) == hb::State::DONE,  "DONE recem-chegado");
+    HB_CHECK(hb::estadoEfetivo(a, 1089) == hb::State::DONE,  "DONE aos 89s");
+    HB_CHECK(hb::estadoEfetivo(a, 1090) == hb::State::IDLE,  "DONE decai aos 90s");
+    HB_CHECK(hb::estadoEfetivo(a, 5000) == hb::State::IDLE,  "DONE decaido ha muito");
+  }
+
+  // Outros estados nao decaem
+  {
+    hb::AgentState a;
+    a.state = hb::State::WORKING;
+    a.since = 1000;
+    HB_CHECK(hb::estadoEfetivo(a, 99999) == hb::State::WORKING, "WORKING nao decai");
+    a.state = hb::State::NEEDS_YOU;
+    HB_CHECK(hb::estadoEfetivo(a, 99999) == hb::State::NEEDS_YOU, "NEEDS_YOU nao decai");
+  }
+
+  // agent_state.h :: timeout do daemon derruba tudo para DISCONNECTED
+  {
+    hb::AppState s;
+    s.claude.state = hb::State::WORKING; s.claude.since = 1000;
+    s.hermes.state = hb::State::IDLE;    s.hermes.since = 1000;
+
+    hb::AppState ok = hb::aplicarTempo(s, 1029, 1000);
+    HB_CHECK(ok.claude.state == hb::State::WORKING, "29s de silencio ainda vale");
+
+    hb::AppState morto = hb::aplicarTempo(s, 1030, 1000);
+    HB_CHECK(morto.claude.state == hb::State::DISCONNECTED, "30s derruba claude");
+    HB_CHECK(morto.hermes.state == hb::State::DISCONNECTED, "30s derruba hermes");
+    HB_CHECK(morto.conectado == false,                      "30s marca desconectado");
+  }
+
+  // Timeout tem precedencia sobre o decaimento
+  {
+    hb::AppState s;
+    s.claude.state = hb::State::DONE; s.claude.since = 1000;
+    hb::AppState r = hb::aplicarTempo(s, 1200, 1000);
+    HB_CHECK(r.claude.state == hb::State::DISCONNECTED, "timeout vence decaimento");
+  }
 
   HB_REPORT();
 }
