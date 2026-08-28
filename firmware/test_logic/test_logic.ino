@@ -198,6 +198,14 @@ void setup() {
     HB_CHECK(d.alimentar(0, 0, 0, 160) == hb::Gesto::TOQUE, "arrasto vertical vira toque");
   }
 
+  // diagonal com dx acima do limiar de swipe mas dy maior: dominancia decide, nao a distancia
+  {
+    hb::DetectorGesto d;
+    d.alimentar(100,  40, 1800,   0);
+    d.alimentar(170, 240, 1800, 120);
+    HB_CHECK(d.alimentar(0, 0, 0, 160) == hb::Gesto::TOQUE, "diagonal com dy dominante vira toque");
+  }
+
   // ruido abaixo do limiar e ignorado
   {
     hb::DetectorGesto d;
