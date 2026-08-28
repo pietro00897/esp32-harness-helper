@@ -2,6 +2,7 @@
 #include "agent_state.h"
 #include "protocol.h"
 #include "gesture.h"
+#include "theme.h"
 
 static int hb_total = 0;
 static int hb_falhas = 0;
@@ -212,6 +213,22 @@ void setup() {
     HB_CHECK(d.alimentar(120, 200, 300, 0) == hb::Gesto::NENHUM, "z abaixo do limiar");
     HB_CHECK(d.alimentar(0, 0, 0, 50)      == hb::Gesto::NENHUM, "soltar sem toque");
   }
+
+  // theme.h
+  HB_CHECK(hb::rgb565(0xD9, 0x77, 0x57) == 0xDBAA, "rgb565 do coral do Claude");
+  HB_CHECK(hb::rgb565(0x00, 0x00, 0x00) == 0x0000, "rgb565 preto");
+  HB_CHECK(hb::rgb565(0xFF, 0xFF, 0xFF) == 0xFFFF, "rgb565 branco");
+
+  HB_CHECK(std::string(hb::rotuloDeEstado(hb::State::WORKING))      == "TRABALHANDO",    "rotulo working");
+  HB_CHECK(std::string(hb::rotuloDeEstado(hb::State::NEEDS_YOU))    == "PRECISA DE VOCE","rotulo needs you");
+  HB_CHECK(std::string(hb::rotuloDeEstado(hb::State::DONE))         == "TERMINOU",       "rotulo done");
+  HB_CHECK(std::string(hb::rotuloDeEstado(hb::State::IDLE))         == "LIVRE",          "rotulo idle");
+  HB_CHECK(std::string(hb::rotuloDeEstado(hb::State::DISCONNECTED)) == "SEM CONEXAO",    "rotulo disconnected");
+
+  HB_CHECK(hb::corDeEstado(hb::State::NEEDS_YOU) != hb::corDeEstado(hb::State::WORKING), "cores distintas");
+  HB_CHECK(hb::temaClaude().fundo != hb::temaHermes().fundo, "temas com fundos distintos");
+  HB_CHECK(hb::pulsoDoEstado(hb::State::IDLE) == 0, "IDLE nao pulsa");
+  HB_CHECK(hb::pulsoDoEstado(hb::State::NEEDS_YOU) > 0, "NEEDS_YOU pulsa");
 
   HB_REPORT();
 }
