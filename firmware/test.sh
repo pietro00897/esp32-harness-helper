@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 PORT="${1:-COM13}"
 LOG="$ROOT/.test_output.txt"
+LOG_WIN="$(cygpath -w "$LOG")"
 
 bash "$ROOT/build.sh" test_logic "$PORT"
 
@@ -14,8 +15,17 @@ powershell -NoProfile -Command "
 \$p.Open()
 Start-Sleep -Milliseconds 200
 \$p.RtsEnable = \$true; Start-Sleep -Milliseconds 150; \$p.RtsEnable = \$false
-Start-Sleep -Seconds 6
-\$p.ReadExisting() | Out-File -FilePath '$LOG' -Encoding utf8
+
+\$buffer = ''
+\$sw = [Diagnostics.Stopwatch]::StartNew()
+while (\$sw.Elapsed.TotalSeconds -lt 30) {
+  try { \$chunk = \$p.ReadExisting() } catch { \$chunk = '' }
+  if (\$chunk) { \$buffer += \$chunk }
+  if (\$buffer -match 'RESULT:') { break }
+  Start-Sleep -Milliseconds 200
+}
+
+\$buffer | Out-File -FilePath '$LOG_WIN' -Encoding utf8
 \$p.Close()
 "
 
