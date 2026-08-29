@@ -103,14 +103,27 @@ void loop() {
   router.definirRede(cliente.ssid(), cliente.ip());
 #endif
 
-  uint16_t tx = 0, ty = 0;
-  const uint16_t z = tft.getTouchRawZ();
-  if (z >= hb::kLimiarToque) tft.getTouch(&tx, &ty);
-  // O detector precisa ser alimentado todo quadro, inclusive sem toque: ele
-  // e' orientado a borda e depende das amostras "sem dedo" para reconhecer a
-  // soltura. Alimentar so quando ha toque quebraria todo gesto.
-  router.processar(detector.alimentar((int16_t)tx, (int16_t)ty, z, ms), s);
+  // O toque precisa ser amostrado bem mais rapido que o desenho. Um swipe
+  // brisk dura ~200 ms; amostrando so na cadencia do desenho (100 ms, a
+  // cadencia antiga) um swipe assim produzia 1-2 amostras e a ultima, ainda
+  // perto da origem, fazia DetectorGesto concluir TOQUE em vez de SWIPE - o
+  // unico jeito de navegar entre telas ficava quebrado. Aqui amostramos a
+  // cada kAtrasoAmostraMs (~20 ms) e so desenhamos a cada kAmostrasPorQuadro
+  // amostras, preservando exatamente o periodo de HB_FPS_ANIMACAO no total
+  // (kAmostrasPorQuadro * kAtrasoAmostraMs == 1000 / HB_FPS_ANIMACAO).
+  const int kAmostrasPorQuadro = 5;
+  const int kAtrasoAmostraMs = (1000 / HB_FPS_ANIMACAO) / kAmostrasPorQuadro;
+  for (int i = 0; i < kAmostrasPorQuadro; i++) {
+    uint16_t tx = 0, ty = 0;
+    const uint16_t z = tft.getTouchRawZ();
+    if (z >= hb::kLimiarToque) tft.getTouch(&tx, &ty);
+    // O detector precisa ser alimentado toda amostra, inclusive sem toque:
+    // ele e' orientado a borda e depende das amostras "sem dedo" para
+    // reconhecer a soltura. Alimentar so quando ha toque quebraria todo
+    // gesto.
+    router.processar(detector.alimentar((int16_t)tx, (int16_t)ty, z, millis()), s);
+    if (i < kAmostrasPorQuadro - 1) delay(kAtrasoAmostraMs);
+  }
 
   router.desenhar(s, agora, ms);
-  delay(1000 / HB_FPS_ANIMACAO);
 }
