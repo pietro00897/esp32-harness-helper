@@ -25,7 +25,7 @@ inline const Tema& temaClaude() {
   static const Tema t{
       rgb565(0x1A, 0x17, 0x14),  // fundo quase preto quente
       rgb565(0xF0, 0xEE, 0xE6),  // creme
-      rgb565(0x8A, 0x82, 0x78),  // creme apagado
+      rgb565(0xB0, 0xA6, 0x98),  // creme apagado (clareado: 0x8A8278 sumia na TN)
       rgb565(0xD9, 0x77, 0x57),  // coral
       "CLAUDE CODE"};
   return t;
@@ -36,7 +36,7 @@ inline const Tema& temaHermes() {
   static const Tema t{
       rgb565(0x0B, 0x12, 0x2A),  // azul quase preto
       rgb565(0xE8, 0xEC, 0xF5),  // branco azulado
-      rgb565(0x7A, 0x86, 0xA8),  // azul acinzentado
+      rgb565(0x9C, 0xA8, 0xC8),  // azul acinzentado (clareado pelo mesmo motivo)
       rgb565(0xD4, 0xAF, 0x37),  // dourado
       "HERMES"};
   return t;
@@ -47,8 +47,8 @@ inline uint16_t corDeEstado(State s) {
     case State::WORKING:   return rgb565(0x38, 0xBD, 0xF8);  // ciano
     case State::NEEDS_YOU: return rgb565(0xF5, 0xA5, 0x24);  // ambar
     case State::DONE:      return rgb565(0x4A, 0xDE, 0x80);  // verde
-    case State::IDLE:      return rgb565(0x5B, 0x6B, 0x7F);  // cinza-azulado
-    default:               return rgb565(0x44, 0x44, 0x44);  // cinza morto
+    case State::IDLE:      return rgb565(0x8C, 0x9C, 0xB4);  // cinza-azulado
+    default:               return rgb565(0x78, 0x78, 0x78);  // cinza morto
   }
 }
 

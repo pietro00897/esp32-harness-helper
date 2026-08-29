@@ -16,9 +16,10 @@ void desenharHermes(TFT_eSPI& tft, const hb::AppState& s,
   if (completo) {
     tft.fillScreen(t.fundo);
     tft.fillRect(0, 0, HB_LARGURA, 26, t.acento);
-    tft.setTextColor(t.fundo, t.acento);
-    tft.drawString(t.nome, 8, 5, 2);
   }
+  // Modelo na faixa do titulo, igual a tela do Claude: era uma linha solta em
+  // y=236, no meio do bloco de dados, sem relacao visual com nada em volta.
+  faixaTitulo(tft, t, a.model.empty() ? std::string("sem dados") : a.model);
 
   // O cavaleiro anima trocando de frame, parado no lugar (sem oscilacao de
   // posicao). Como desenharSprite sempre repinta as h linhas inteiras do
@@ -37,46 +38,54 @@ void desenharHermes(TFT_eSPI& tft, const hb::AppState& s,
   desenharSprite(tft, hermes::kFrames[frame], hermes::kMascaras[frame],
                  hermes::kLargura, hermes::kAltura, sx, 40, t.fundo);
 
+  // Mesmas verticais da tela do Claude, de proposito: passar de uma para a
+  // outra com um swipe nao deve mover o rotulo de estado nem o cronometro.
   tft.setTextDatum(TL_DATUM);
   tft.setTextPadding(HB_LARGURA - 16);
+
   tft.setTextColor(corEstado, t.fundo);
-  tft.drawString(hb::rotuloDeEstado(a.state), 8, 152, 4);
+  tft.drawString(hb::rotuloDeEstado(a.state), 8, 150, 4);   // 150-176
 
   const uint32_t decorrido = (agoraEpoch > a.since) ? (agoraEpoch - a.since) : 0;
   tft.setTextColor(t.texto, t.fundo);
-  tft.drawString(hb::duracaoCurta(decorrido).c_str(), 8, 180, 4);
+  tft.drawString(hb::duracaoCurta(decorrido).c_str(), 8, 180, 4);  // 180-206
 
   std::string detalhe;
   if (!a.tool.empty()) {
     detalhe = a.tool + (a.project.empty() ? "" : " . " + hb::truncar(a.project, 14));
   }
   tft.setTextColor(t.textoFraco, t.fundo);
-  tft.drawString(detalhe.c_str(), 8, 208, 2);
-
-  tft.drawString(a.model.empty() ? "sem dados" : hb::truncar(a.model, 26).c_str(), 8, 236, 2);
+  tft.drawString(detalhe.c_str(), 8, 214, 2);               // 214-230
 
   if (a.contextPct >= 0) {
     // Trava em [0,100]: ver hb::clampPct em format.h.
     const uint8_t ctxPct = hb::clampPct(a.contextPct);
-    tft.drawString("contexto", 8, 258, 2);
-    tft.drawRect(80, 258, 110, 10, t.textoFraco);
-    tft.fillRect(81, 259, 108, 8, t.fundo);
-    tft.fillRect(81, 259, (108 * ctxPct) / 100, 8, t.acento);
+    tft.setTextPadding(0);
+    tft.drawString("contexto", 8, 240, 2);                  // 240-256
+    tft.drawRect(76, 240, 108, 16, t.textoFraco);
+    tft.fillRect(77, 241, 106, 14, t.fundo);
+    tft.fillRect(77, 241, (106 * ctxPct) / 100, 14, t.acento);
     char pct[8];
     snprintf(pct, sizeof(pct), "%u%%", (unsigned)ctxPct);
-    tft.drawString(pct, 196, 258, 2);
+    tft.setTextPadding(44);
+    tft.drawString(pct, 190, 240, 2);
   } else {
+    // fillRect explicito sobre a faixa da barra antes de escrever por cima:
+    // o padding do drawString cobre a altura da fonte, nao os 16 px da barra.
+    tft.fillRect(8, 240, HB_LARGURA - 16, 16, t.fundo);
     tft.setTextPadding(HB_LARGURA - 16);
-    tft.drawString("contexto indisponivel", 8, 258, 2);
+    tft.drawString("contexto indisponivel", 8, 240, 2);
   }
 
+  // Plural por sufixo em "sess", nao por concatenar "es" em "sessao" - era
+  // isso que escrevia "sessaoes" na tela.
   char sess[24];
-  snprintf(sess, sizeof(sess), "%u sessao%s", (unsigned)a.sessions,
-           a.sessions == 1 ? "" : "es");
+  snprintf(sess, sizeof(sess), "%u sess%s", (unsigned)a.sessions,
+           a.sessions == 1 ? "ao" : "oes");
   tft.setTextPadding(HB_LARGURA - 16);
   // Zero sessoes fica em branco, igual a tela do Claude (screen_claude.cpp):
   // "0 sessoes" e ruido quando ja sabemos que nao ha nenhuma.
-  tft.drawString(a.sessions ? sess : "", 8, 280, 2);
+  tft.drawString(a.sessions ? sess : "", 8, 266, 2);         // 266-282
   tft.setTextPadding(0);
 }
 

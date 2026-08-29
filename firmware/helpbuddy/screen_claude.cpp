@@ -12,6 +12,14 @@ namespace ui {
 void desenharSprite(TFT_eSPI& tft, const uint16_t* px, const uint8_t* mascara,
                     int w, int h, int x, int y, uint16_t fundo) {
   static uint16_t linha[HB_LARGURA];
+  // pushImage empurra os 16 bits crus para o barramento, e o ESP32 e
+  // little-endian enquanto o ILI9341 le RGB565 com o byte alto primeiro. Sem
+  // setSwapBytes(true) cada pixel chega com os bytes trocados: o fundo do
+  // Claude (0x18A2) virava roxo (0xA218), o do Hermes (0x0895) virava verde
+  // limao (0x9508), e a arte dos mascotes virava ruido colorido. Restaurado
+  // para false no fim porque drawString e as barras nao passam por aqui e
+  // dependem do estado padrao.
+  tft.setSwapBytes(true);
   for (int j = 0; j < h; j++) {
     for (int i = 0; i < w; i++) {
       const int idx = j * w + i;
@@ -20,6 +28,7 @@ void desenharSprite(TFT_eSPI& tft, const uint16_t* px, const uint8_t* mascara,
     }
     tft.pushImage(x, y + j, w, 1, linha);
   }
+  tft.setSwapBytes(false);
 }
 
 // Indice do sprite do Clawd conforme o estado. Declarado em ui.h: tambem
@@ -33,6 +42,23 @@ int poseDoEstado(hb::State s) {
   }
 }
 
+// Faixa do titulo: nome do agente a esquerda, modelo a direita. O modelo saiu
+// do rodape (onde disputava espaco com a barra de contexto e com os pontos de
+// pagina, e ficava ilegivel) para ca, que e onde informacao de identidade
+// pertence. Redesenhada em todo quadro, nao so quando `completo`: o modelo
+// muda sem que a tela seja repintada inteira.
+void faixaTitulo(TFT_eSPI& tft, const hb::Tema& t, const std::string& modelo) {
+  tft.setTextColor(t.fundo, t.acento);
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextPadding(0);
+  tft.drawString(t.nome, 8, 5, 2);
+  tft.setTextDatum(TR_DATUM);
+  tft.setTextPadding(120);
+  tft.drawString(hb::truncar(modelo, 16).c_str(), 232, 5, 2);
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextPadding(0);
+}
+
 void desenharClaude(TFT_eSPI& tft, const hb::AppState& s,
                     uint32_t agoraEpoch, uint32_t ms, bool completo) {
   const hb::Tema& t = hb::temaClaude();
@@ -42,9 +68,8 @@ void desenharClaude(TFT_eSPI& tft, const hb::AppState& s,
   if (completo) {
     tft.fillScreen(t.fundo);
     tft.fillRect(0, 0, HB_LARGURA, 26, t.acento);
-    tft.setTextColor(t.fundo, t.acento);
-    tft.drawString(t.nome, 8, 5, 2);
   }
+  faixaTitulo(tft, t, a.model);
 
   // Mascote: oscila em senoide enquanto o estado tem pulso. Amplitude maxima
   // em pixels - usada tanto no calculo do deslocamento quanto para saber a
@@ -82,83 +107,79 @@ void desenharClaude(TFT_eSPI& tft, const hb::AppState& s,
                  clawd::kMascaras[poseDoEstado(a.state)],
                  clawd::kLargura, clawd::kAltura, sx, sy, t.fundo);
 
-  // Estado e cronometro.
+  // Verticais medidas, nao chutadas: fonte 4 = 26 px, fonte 2 = 16 px. Cada
+  // linha abaixo declara a faixa que ocupa, e nenhuma encosta na seguinte -
+  // era exatamente esse encosto (barra de contexto em 284-291 colada no
+  // modelo em 292) que embolava o texto na tela real.
   tft.setTextDatum(TL_DATUM);
   tft.setTextPadding(HB_LARGURA - 16);
+
   tft.setTextColor(corEstado, t.fundo);
-  tft.drawString(hb::rotuloDeEstado(a.state), 8, 152, 4);
+  tft.drawString(hb::rotuloDeEstado(a.state), 8, 150, 4);   // 150-176
 
   const uint32_t decorrido = (agoraEpoch > a.since) ? (agoraEpoch - a.since) : 0;
   tft.setTextColor(t.texto, t.fundo);
-  tft.drawString(hb::duracaoCurta(decorrido).c_str(), 8, 180, 4);
+  tft.drawString(hb::duracaoCurta(decorrido).c_str(), 8, 180, 4);  // 180-206
 
   // Detalhe: ferramenta e projeto, ou a mensagem quando ele te chama.
   std::string detalhe;
   if (a.state == hb::State::NEEDS_YOU && !a.message.empty()) {
-    detalhe = hb::truncar(a.message, 32);
+    detalhe = hb::truncar(a.message, 30);
   } else if (!a.tool.empty()) {
     detalhe = a.tool + (a.project.empty() ? "" : " . " + hb::truncar(a.project, 14));
   }
   tft.setTextColor(t.textoFraco, t.fundo);
-  tft.drawString(detalhe.c_str(), 8, 208, 2);
+  tft.drawString(detalhe.c_str(), 8, 214, 2);               // 214-230
 
-  char sess[24];
-  snprintf(sess, sizeof(sess), "%u sessao%s", (unsigned)a.sessions,
-           a.sessions == 1 ? "" : "es");
-  tft.drawString(a.sessions ? sess : "", 8, 226, 2);
+  // Sessoes e contexto na mesma linha. O contexto era uma barra propria no
+  // rodape; virou numero porque a barra que importa nesta tela e a de 5 h, e
+  // duas barras empilhadas nao cabiam legiveis no que sobra da altura.
+  // O plural sai de "sess" + "ao"/"oes": a versao anterior concatenava "es"
+  // em "sessao" e escrevia "sessaoes" na tela.
+  char linhaSess[40];
+  linhaSess[0] = 0;
+  int n = 0;
+  if (a.sessions) {
+    n = snprintf(linhaSess, sizeof(linhaSess), "%u sess%s", (unsigned)a.sessions,
+                 a.sessions == 1 ? "ao" : "oes");
+    if (n < 0 || n >= (int)sizeof(linhaSess)) n = (int)sizeof(linhaSess) - 1;
+  }
+  if (a.contextPct >= 0) {
+    snprintf(linhaSess + n, sizeof(linhaSess) - n, "%sctx %u%%",
+             n ? " . " : "", (unsigned)hb::clampPct(a.contextPct));
+  }
+  tft.drawString(linhaSess, 8, 234, 2);                     // 234-250
 
   // Barra da janela de 5h. Esmaece quando o dado esta velho (>5 min).
   if (a.usage.presente) {
     const bool velho = (agoraEpoch > a.usage.coletadoEm + 300);
     const uint16_t corBarra = velho ? t.textoFraco : t.acento;
-    tft.setTextColor(t.textoFraco, t.fundo);
-    tft.drawString("5h", 8, 250, 2);
-    tft.drawRect(30, 250, 160, 12, t.textoFraco);
-    tft.fillRect(31, 251, 158, 10, t.fundo);
     // Trava em [0,100]: o daemon ainda nao existe, e um valor invalido
     // pintaria uma barra mais larga que o proprio contorno.
     const uint8_t sessionPct = hb::clampPct(a.usage.sessionPct);
-    tft.fillRect(31, 251, (158 * sessionPct) / 100, 10, corBarra);
+    tft.setTextColor(t.textoFraco, t.fundo);
+    tft.setTextPadding(0);
+    tft.drawString("5h", 8, 260, 2);                        // 260-276
+    tft.drawRect(34, 260, 150, 16, t.textoFraco);
+    tft.fillRect(35, 261, 148, 14, t.fundo);
+    tft.fillRect(35, 261, (148 * sessionPct) / 100, 14, corBarra);
     char pct[8];
     snprintf(pct, sizeof(pct), "%u%%", (unsigned)sessionPct);
-    tft.drawString(pct, 196, 250, 2);
+    tft.setTextPadding(44);
+    tft.drawString(pct, 190, 260, 2);
 
-    const int64_t faltam = (int64_t)a.usage.resetsAt - (int64_t)agoraEpoch;
-    tft.drawString(("reseta em " + hb::contagemRegressiva(faltam)).c_str(), 8, 266, 2);
+    tft.setTextPadding(HB_LARGURA - 16);
+    tft.drawString(("reseta em " + hb::contagemRegressiva(
+                        (int64_t)a.usage.resetsAt - (int64_t)agoraEpoch)).c_str(),
+                   8, 282, 2);                              // 282-298
   } else {
+    // fillRect explicito sobre a faixa inteira do bloco de uso (rotulo,
+    // barra e contagem), em vez de drawString("") com padding chutado.
+    tft.fillRect(8, 260, HB_LARGURA - 16, 38, t.fundo);
     tft.setTextColor(t.textoFraco, t.fundo);
     tft.setTextPadding(HB_LARGURA - 16);
-    tft.drawString("uso indisponivel", 8, 250, 2);
-    // fillRect explicito sobre a banda conhecida (altura real da fonte 2),
-    // em vez de um drawString("") cujo padding era um chute sobre se a
-    // altura da fonte cobre mesmo a linha inteira.
-    tft.fillRect(8, 266, HB_LARGURA - 16, tft.fontHeight(2), t.fundo);
+    tft.drawString("uso indisponivel", 8, 260, 2);
   }
-
-  // Contexto e modelo. Mesmo mecanismo do bloco de uso acima: quando o dado
-  // e desconhecido, a linha e sobrescrita com um drawString de padding
-  // largo em vez de deixar a barra da rodada anterior no ar.
-  if (a.contextPct >= 0) {
-    tft.setTextColor(t.textoFraco, t.fundo);
-    tft.drawString("ctx", 8, 284, 2);
-    tft.drawRect(30, 284, 100, 8, t.textoFraco);
-    tft.fillRect(31, 285, 98, 6, t.fundo);
-    tft.fillRect(31, 285, (98 * hb::clampPct(a.contextPct)) / 100, 6, t.texto);
-  } else {
-    // fillRect explicito sobre a banda conhecida (rotulo "ctx" + barra,
-    // cobertas pela altura real da fonte 2), em vez de um drawString("")
-    // cujo padding era um chute sobre a cobertura.
-    tft.fillRect(8, 284, HB_LARGURA - 16, tft.fontHeight(2), t.fundo);
-  }
-  // y=292: fonte 2 mede 16px de altura (medido via TFT_eSPI::fontHeight),
-  // entao esta linha ocupa as linhas 292-307. Router::desenharPontos desenha
-  // os pontos de pagina em HB_ALTURA-7=313 (raio 3, linhas 310-316): as duas
-  // faixas nao se tocam. O antigo y=298 ocupava 298-313, direto sob os
-  // pontos em 312 - um modelo longo (padding de HB_LARGURA-16) apagava os
-  // pontos a cada quadro. 292 tambem fica abaixo da barra de contexto (fillRect
-  // em y=284, altura 8 -> termina em 291), entao nao arranha a barra.
-  tft.setTextPadding(HB_LARGURA - 16);
-  tft.drawString(a.model.c_str(), 8, 292, 2);
   tft.setTextPadding(0);
 }
 

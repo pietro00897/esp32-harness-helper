@@ -2,8 +2,15 @@
 #include <TFT_eSPI.h>
 
 #include "agent_state.h"
+#include "theme.h"
 
 namespace ui {
+
+// Faixa de titulo comum as telas do Claude e do Hermes: nome do agente a
+// esquerda, modelo a direita, sobre a cor de acento do tema. Definida em
+// screen_claude.cpp. Compartilhada para que as duas telas fiquem alinhadas
+// pixel a pixel - trocar de tela com um swipe nao deve mexer no cabecalho.
+void faixaTitulo(TFT_eSPI& tft, const hb::Tema& t, const std::string& modelo);
 
 // Desenha um sprite RGB565 com mascara de 1 bit. Pixels mascarados recebem
 // `fundo`, e nao sao pulados: pular deixaria rastro do frame anterior.

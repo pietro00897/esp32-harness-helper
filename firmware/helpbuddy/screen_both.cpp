@@ -10,8 +10,7 @@ namespace ui {
 
 static void cartao(TFT_eSPI& tft, const hb::Tema& t, const hb::AgentState& a,
                    const uint16_t* sprite, const uint8_t* mascara, int sw, int sh,
-                   int y0, uint32_t agoraEpoch, bool completo) {
-  const int altura = 147;
+                   int y0, int altura, uint32_t agoraEpoch, bool completo) {
   if (completo) {
     tft.fillRect(0, y0, HB_LARGURA, altura, t.fundo);
     tft.fillRect(0, y0, HB_LARGURA, 20, t.acento);
@@ -32,6 +31,9 @@ static void cartao(TFT_eSPI& tft, const hb::Tema& t, const hb::AgentState& a,
   // (cheio), a escrita (linha/pushImage) usa sempre `i`/`j` (reduzido).
   static uint16_t linha[HB_LARGURA];
   const int w2 = sw / 2, h2 = sh / 2;
+  // Mesmo motivo de desenharSprite (screen_claude.cpp): sem setSwapBytes(true)
+  // o pushImage entrega os bytes na ordem do ESP32 e o ILI9341 le trocado.
+  tft.setSwapBytes(true);
   for (int j = 0; j < h2; j++) {
     for (int i = 0; i < w2; i++) {
       const int idx = (j * 2) * sw + (i * 2);
@@ -40,6 +42,7 @@ static void cartao(TFT_eSPI& tft, const hb::Tema& t, const hb::AgentState& a,
     }
     tft.pushImage(6, y0 + 26 + j, w2, 1, linha);
   }
+  tft.setSwapBytes(false);
 
   const int tx = 6 + w2 + 8;
   tft.setTextDatum(TL_DATUM);
@@ -81,14 +84,20 @@ void desenharAmbos(TFT_eSPI& tft, const hb::AppState& s,
   // SEM CONEXAO aparecia martelando ao lado do rotulo errado.
   const int poseClaude = poseDoEstado(s.claude.state);
   cartao(tft, hb::temaClaude(), s.claude, clawd::kFrames[poseClaude],
-         clawd::kMascaras[poseClaude], clawd::kLargura, clawd::kAltura, 0,
+         clawd::kMascaras[poseClaude], clawd::kLargura, clawd::kAltura, 0, 147,
          agoraEpoch, completo);
   if (completo) tft.drawFastHLine(0, 147, HB_LARGURA, hb::temaHermes().acento);
   // Hermes nao tem poses por estado (so o ciclo de 8 frames de animacao, ver
   // desenharHermes), entao o frame 0 fixo aqui e intencional, nao o mesmo
   // bug do Clawd: nao ha "pose errada" possivel para ele nesta tela.
+  //
+  // Altura 172, nao 147: o segundo cartao vai de 148 ate 319 e fecha a tela.
+  // Com 147 ele terminava em 294 e as linhas 295-319 nao eram pintadas por
+  // ninguem - sobrava a cor do wipe de transicao, que aparecia como uma faixa
+  // coral solida no rodape, so nesta tela.
   cartao(tft, hb::temaHermes(), s.hermes, hermes::kFrames[0], hermes::kMascaras[0],
-         hermes::kLargura, hermes::kAltura, 148, agoraEpoch, completo);
+         hermes::kLargura, hermes::kAltura, 148, HB_ALTURA - 148, agoraEpoch,
+         completo);
 }
 
 }  // namespace ui
