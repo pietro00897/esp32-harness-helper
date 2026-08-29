@@ -5,7 +5,13 @@ SKETCH_NAME="${1:?informe o sketch: helpbuddy ou test_logic}"
 PORT="${2:-}"
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 CLI="/c/Users/pedro/AppData/Local/Programs/Arduino IDE/resources/app/lib/backend/resources/arduino-cli.exe"
-FQBN="esp32:esp32:esp32"
+# PartitionScheme=huge_app (3MB app / no OTA / 1MB SPIFFS): o build real do
+# helpbuddy passou de ~57% para ~112% do app padrao de 1.2MB assim que a
+# Task 14 liga net::Cliente de verdade (WiFi + WebSocketsClient + ArduinoJson
+# arrastam bastante codigo que antes nunca era referenciado por nenhum
+# sketch completo). O app padrao nao cabe mais; huge_app cabe com folga e
+# nao afeta test_logic, que e bem menor.
+FQBN="esp32:esp32:esp32:PartitionScheme=huge_app"
 
 FLAGS="-DUSER_SETUP_LOADED=1 -DILI9341_DRIVER=1"
 FLAGS="$FLAGS -DTFT_MISO=19 -DTFT_MOSI=23 -DTFT_SCLK=18"

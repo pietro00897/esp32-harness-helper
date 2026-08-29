@@ -12,3 +12,7 @@
 #define HB_WS_PATH "/ws"
 
 #define HB_FPS_ANIMACAO 10
+
+// 1 = cicla estados falsos sem WiFi nem daemon. Serve para julgar o visual
+// e as animacoes sem depender de nada externo.
+#define HB_MODO_DEMO 1

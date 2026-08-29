@@ -1,20 +1,40 @@
 #include "ui.h"
 
 #include "config.h"
+#include "format.h"
+#include "theme.h"
 
 namespace ui {
 
-// Stub minimo: a tela real (rede, uptime, estado de conexao) e do Task 14.
-// Existe aqui so para o Router ter algo para desenhar quando o toque longo
-// alterna o modo diagnostico - sem isso a build linka mas nunca resolve o
-// simbolo, porque ui.h ja declara a funcao desde este task.
-void desenharDiagnostico(TFT_eSPI& tft, const char* /*ssid*/, const char* /*ip*/,
-                         uint32_t /*uptimeSeg*/, bool /*conectado*/) {
+// Tela real de diagnostico: SSID, IP, estado de conexao do daemon, uptime do
+// dispositivo e o clock SPI configurado no build. E a tela que o usuario olha
+// quando nada mais funciona, entao ela nao depende de rede/daemon estarem
+// vivos para desenhar algo util - so "IP" e "conectado" refletem isso.
+//
+// `ip` deve ser lido pelo chamador na hora de desenhar (net::Cliente::ip()
+// reaproveita um buffer estatico reatribuido a cada chamada) e nunca guardado
+// entre quadros; `ssid` nao tem essa restricao, e uma constante de compilacao.
+void desenharDiagnostico(TFT_eSPI& tft, const char* ssid, const char* ip,
+                         uint32_t uptimeSeg, bool conectado) {
   tft.fillScreen(TFT_BLACK);
-  tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  tft.setTextDatum(MC_DATUM);
-  tft.drawString("DIAGNOSTICO", HB_LARGURA / 2, HB_ALTURA / 2, 4);
   tft.setTextDatum(TL_DATUM);
+  tft.setTextColor(TFT_CYAN, TFT_BLACK);
+  tft.drawString("DIAGNOSTICO", 10, 10, 4);
+
+  tft.setTextColor(TFT_WHITE, TFT_BLACK);
+  tft.drawString(String("SSID: ") + ssid, 10, 50, 2);
+  tft.drawString(String("IP:   ") + ip, 10, 72, 2);
+  tft.drawString(String("Servidor: ") + HB_WS_HOST + ":" + String(HB_WS_PORT), 10, 94, 2);
+
+  tft.setTextColor(conectado ? TFT_GREEN : TFT_RED, TFT_BLACK);
+  tft.drawString(conectado ? "daemon: conectado" : "daemon: SEM CONEXAO", 10, 122, 2);
+
+  tft.setTextColor(TFT_WHITE, TFT_BLACK);
+  tft.drawString(String("uptime: ") + hb::duracaoCurta(uptimeSeg).c_str(), 10, 150, 2);
+  tft.drawString(String("SPI: ") + String(SPI_FREQUENCY / 1000000) + " MHz", 10, 172, 2);
+
+  tft.setTextColor(hb::rgb565(0x88, 0x88, 0x88), TFT_BLACK);
+  tft.drawString("toque longo para voltar", 10, 290, 2);
 }
 
 }  // namespace ui

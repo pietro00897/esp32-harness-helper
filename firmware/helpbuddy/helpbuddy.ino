@@ -2,11 +2,21 @@
 
 #include "agent_state.h"
 #include "config.h"
+#include "gesture.h"
+#include "net.h"
 #include "touchcal.h"
 #include "ui.h"
 
 TFT_eSPI tft = TFT_eSPI();
-hb::AppState estado;
+ui::Router router(tft);
+hb::DetectorGesto detector;
+
+#if HB_MODO_DEMO
+static hb::AppState demoEstado;
+static uint32_t demoEpoch = 100000;
+#else
+static net::Cliente cliente;
+#endif
 
 void setup() {
   Serial.begin(115200);
@@ -25,53 +35,82 @@ void setup() {
     if (touchcal::carregar(cal)) tft.setTouch(cal);
   }
 
-  estado.conectado = true;
-  estado.claude.state = hb::State::WORKING;
-  estado.claude.since = 1000;
-  estado.claude.tool = "Bash";
-  estado.claude.project = "Esp32";
-  estado.claude.sessions = 2;
-  estado.claude.model = "Opus 5";
-  estado.claude.contextPct = 34;
-  estado.claude.usage.presente = true;
-  estado.claude.usage.sessionPct = 62;
-  estado.claude.usage.resetsAt = 1000 + 7080;
-  estado.claude.usage.coletadoEm = 1000;
-
-  estado.hermes.state = hb::State::IDLE;
-  estado.hermes.since = 1000;
-  estado.hermes.model = "Hermes 4 70B";
-  estado.hermes.contextPct = 12;
-  estado.hermes.sessions = 1;
-
-  ui::desenharClaude(tft, estado, 1252, millis(), true);
+#if HB_MODO_DEMO
+  demoEstado.conectado = true;
+  demoEstado.claude.model = "Opus 5";
+  demoEstado.hermes.model = "Hermes 4 70B";
+  router.definirRede("MODO DEMO", "-");
+#else
+  cliente.iniciar();
+#endif
 }
 
-// Ciclo de telas: Claude, Hermes, dupla, a cada 5s.
-enum class Tela { CLAUDE, HERMES, AMBOS };
-static Tela telaAtual = Tela::CLAUDE;
-
 void loop() {
-  // Alterna contextPct entre um valor real e "desconhecido" (-1) a cada 2s,
-  // para exercitar na tela o caminho que limpa a barra de contexto quando o
-  // dado some (fix de regressao do Task 9, achado 1).
-  const bool contextoConhecido = (millis() / 2000) % 2 == 0;
-  estado.claude.contextPct = contextoConhecido ? 34 : -1;
+  const uint32_t ms = millis();
 
-  const Tela nova = static_cast<Tela>((millis() / 5000) % 3);
-  const bool completo = (nova != telaAtual);
-  telaAtual = nova;
-
-  switch (telaAtual) {
-    case Tela::CLAUDE:
-      ui::desenharClaude(tft, estado, 1252, millis(), completo);
-      break;
-    case Tela::HERMES:
-      ui::desenharHermes(tft, estado, 1252, millis(), completo);
-      break;
-    case Tela::AMBOS:
-      ui::desenharAmbos(tft, estado, 1252, millis(), completo);
-      break;
+#if HB_MODO_DEMO
+  // Cicla os estados a cada 6 s para julgar o visual sem daemon. Isola por
+  // completo do caminho real: nada aqui roda quando HB_MODO_DEMO e 0.
+  static const hb::State ciclo[] = {hb::State::WORKING, hb::State::NEEDS_YOU,
+                                    hb::State::DONE, hb::State::IDLE,
+                                    hb::State::DISCONNECTED};
+  const int i = (ms / 6000) % 5;
+  if (demoEstado.claude.state != ciclo[i]) {
+    demoEstado.claude.state = ciclo[i];
+    demoEstado.claude.since = demoEpoch;
+    demoEstado.claude.tool = (ciclo[i] == hb::State::WORKING) ? "Bash" : "";
+    demoEstado.claude.project = "Esp32";
+    demoEstado.claude.sessions = 2;
+    demoEstado.claude.contextPct = 34;
+    demoEstado.claude.message = "Permitir rodar git push?";
+    demoEstado.claude.usage.presente = true;
+    demoEstado.claude.usage.sessionPct = 62;
+    demoEstado.claude.usage.resetsAt = demoEpoch + 7080;
+    demoEstado.claude.usage.coletadoEm = demoEpoch;
+    demoEstado.hermes.state = ciclo[(i + 2) % 5];
+    demoEstado.hermes.since = demoEpoch;
+    demoEstado.hermes.contextPct = 12;
+    demoEstado.hermes.sessions = 1;
   }
+  demoEpoch = 100000 + ms / 1000;
+  hb::AppState& s = demoEstado;
+  const uint32_t agora = demoEpoch;
+#else
+  cliente.laco();
+  // net::Cliente::agoraEpoch() volta 0 antes da primeira mensagem valida
+  // (sentinel de "nao sei que horas sao ainda", nao um epoch calculado). Sem
+  // essa checagem, hb::aplicarTempo compararia 0 < (0 + kTimeoutDaemon) e
+  // concluiria "vivo" no boot, mesmo sem nunca termos ouvido o daemon -
+  // exatamente o falso-positivo que o header de net.h avisa. DISCONNECTED
+  // e a resposta honesta: o dispositivo genuinamente nao sabe ainda.
+  const uint32_t agoraReal = cliente.agoraEpoch();
+  hb::AppState s;
+  uint32_t agora;
+  if (agoraReal == 0) {
+    s = cliente.estado();
+    s.conectado = false;
+    s.claude.state = hb::State::DISCONNECTED;
+    s.hermes.state = hb::State::DISCONNECTED;
+    agora = 0;
+  } else {
+    s = hb::aplicarTempo(cliente.estado(), agoraReal, cliente.epochUltimaMensagem());
+    agora = agoraReal;
+  }
+  // ip() reatribui um buffer estatico compartilhado a cada chamada: por isso
+  // buscamos ssid/ip de novo a cada quadro, bem antes de desenhar, e nunca
+  // guardamos o ponteiro entre quadros. ssid() e uma constante de compilacao
+  // e nao tem essa restricao.
+  router.definirRede(cliente.ssid(), cliente.ip());
+#endif
+
+  uint16_t tx = 0, ty = 0;
+  const uint16_t z = tft.getTouchRawZ();
+  if (z >= hb::kLimiarToque) tft.getTouch(&tx, &ty);
+  // O detector precisa ser alimentado todo quadro, inclusive sem toque: ele
+  // e' orientado a borda e depende das amostras "sem dedo" para reconhecer a
+  // soltura. Alimentar so quando ha toque quebraria todo gesto.
+  router.processar(detector.alimentar((int16_t)tx, (int16_t)ty, z, ms), s);
+
+  router.desenhar(s, agora, ms);
   delay(1000 / HB_FPS_ANIMACAO);
 }
