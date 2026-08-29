@@ -1,0 +1,4 @@
+helpbuddy/secrets.h
+.test_output.txt
+tools/node_modules/
+tools/package-lock.json
