@@ -67,7 +67,7 @@ void Router::processar(hb::Gesto g, const hb::AppState& s) {
 void Router::desenhar(const hb::AppState& s, uint32_t agoraEpoch, uint32_t ms) {
   const bool completo = precisaCompleto_;
   precisaCompleto_ = false;
-  if (diagnostico_) { desenharDiagnostico(tft_, ssid_, ip_, ms / 1000, s.conectado); return; }
+  if (diagnostico_) { desenharDiagnostico(tft_, ssid_, ip_, ms / 1000, s.conectado, completo); return; }
   switch (tela_) {
     case hb::Tela::CLAUDE: desenharClaude(tft_, s, agoraEpoch, ms, completo); break;
     case hb::Tela::HERMES: desenharHermes(tft_, s, agoraEpoch, ms, completo); break;

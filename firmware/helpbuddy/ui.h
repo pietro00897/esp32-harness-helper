@@ -16,8 +16,13 @@ void desenharHermes(TFT_eSPI& tft, const hb::AppState& s,
                     uint32_t agoraEpoch, uint32_t ms, bool completo);
 void desenharAmbos(TFT_eSPI& tft, const hb::AppState& s,
                    uint32_t agoraEpoch, uint32_t ms, bool completo);
+// `completo` segue a mesma convencao das outras telas: true so no primeiro
+// quadro apos entrar no diagnostico (repinta o fundo e o rotulo fixo);
+// false nos quadros seguintes, quando so os campos que mudam sao
+// redesenhados, sem fillScreen - senao a tela pisca a 10 fps enquanto fica
+// aberta.
 void desenharDiagnostico(TFT_eSPI& tft, const char* ssid, const char* ip,
-                         uint32_t uptimeSeg, bool conectado);
+                         uint32_t uptimeSeg, bool conectado, bool completo);
 
 class Router {
  public:

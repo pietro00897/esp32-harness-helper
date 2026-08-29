@@ -15,4 +15,4 @@
 
 // 1 = cicla estados falsos sem WiFi nem daemon. Serve para julgar o visual
 // e as animacoes sem depender de nada externo.
-#define HB_MODO_DEMO 1
+#define HB_MODO_DEMO 0

@@ -14,12 +14,28 @@ namespace ui {
 // `ip` deve ser lido pelo chamador na hora de desenhar (net::Cliente::ip()
 // reaproveita um buffer estatico reatribuido a cada chamada) e nunca guardado
 // entre quadros; `ssid` nao tem essa restricao, e uma constante de compilacao.
+//
+// `completo` segue o mesmo padrao de desenharClaude/desenharHermes: o
+// fillScreen e o rotulo fixo ("DIAGNOSTICO" / dica de toque longo) so sao
+// repintados quando `completo` e true (primeira vez que a tela abre). Nos
+// quadros seguintes so os campos abaixo sao redesenhados, com
+// setTextPadding cobrindo a linha inteira para apagar texto antigo mais
+// comprido sem precisar limpar a tela toda - sem isso a tela piscaria a
+// 10 fps o tempo inteiro em que ficasse aberta.
 void desenharDiagnostico(TFT_eSPI& tft, const char* ssid, const char* ip,
-                         uint32_t uptimeSeg, bool conectado) {
-  tft.fillScreen(TFT_BLACK);
+                         uint32_t uptimeSeg, bool conectado, bool completo) {
   tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(TFT_CYAN, TFT_BLACK);
-  tft.drawString("DIAGNOSTICO", 10, 10, 4);
+
+  if (completo) {
+    tft.fillScreen(TFT_BLACK);
+    tft.setTextColor(TFT_CYAN, TFT_BLACK);
+    tft.drawString("DIAGNOSTICO", 10, 10, 4);
+
+    tft.setTextColor(hb::rgb565(0x88, 0x88, 0x88), TFT_BLACK);
+    tft.drawString("toque longo para voltar", 10, 290, 2);
+  }
+
+  tft.setTextPadding(HB_LARGURA - 20);
 
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
   tft.drawString(String("SSID: ") + ssid, 10, 50, 2);
@@ -33,8 +49,7 @@ void desenharDiagnostico(TFT_eSPI& tft, const char* ssid, const char* ip,
   tft.drawString(String("uptime: ") + hb::duracaoCurta(uptimeSeg).c_str(), 10, 150, 2);
   tft.drawString(String("SPI: ") + String(SPI_FREQUENCY / 1000000) + " MHz", 10, 172, 2);
 
-  tft.setTextColor(hb::rgb565(0x88, 0x88, 0x88), TFT_BLACK);
-  tft.drawString("toque longo para voltar", 10, 290, 2);
+  tft.setTextPadding(0);
 }
 
 }  // namespace ui
