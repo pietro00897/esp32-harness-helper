@@ -1,0 +1,34 @@
+#include <TFT_eSPI.h>
+
+#include "agent_state.h"
+#include "config.h"
+#include "ui.h"
+
+TFT_eSPI tft = TFT_eSPI();
+hb::AppState estado;
+
+void setup() {
+  Serial.begin(115200);
+  tft.init();
+  tft.setRotation(0);
+
+  estado.conectado = true;
+  estado.claude.state = hb::State::WORKING;
+  estado.claude.since = 1000;
+  estado.claude.tool = "Bash";
+  estado.claude.project = "Esp32";
+  estado.claude.sessions = 2;
+  estado.claude.model = "Opus 5";
+  estado.claude.contextPct = 34;
+  estado.claude.usage.presente = true;
+  estado.claude.usage.sessionPct = 62;
+  estado.claude.usage.resetsAt = 1000 + 7080;
+  estado.claude.usage.coletadoEm = 1000;
+
+  ui::desenharClaude(tft, estado, 1252, millis(), true);
+}
+
+void loop() {
+  ui::desenharClaude(tft, estado, 1252, millis(), false);
+  delay(1000 / HB_FPS_ANIMACAO);
+}
