@@ -56,12 +56,14 @@ void desenharHermes(TFT_eSPI& tft, const hb::AppState& s,
   tft.drawString(a.model.empty() ? "sem dados" : hb::truncar(a.model, 26).c_str(), 8, 236, 2);
 
   if (a.contextPct >= 0) {
+    // Trava em [0,100]: ver hb::clampPct em format.h.
+    const uint8_t ctxPct = hb::clampPct(a.contextPct);
     tft.drawString("contexto", 8, 258, 2);
     tft.drawRect(80, 258, 110, 10, t.textoFraco);
     tft.fillRect(81, 259, 108, 8, t.fundo);
-    tft.fillRect(81, 259, (108 * a.contextPct) / 100, 8, t.acento);
+    tft.fillRect(81, 259, (108 * ctxPct) / 100, 8, t.acento);
     char pct[8];
-    snprintf(pct, sizeof(pct), "%d%%", (int)a.contextPct);
+    snprintf(pct, sizeof(pct), "%u%%", (unsigned)ctxPct);
     tft.drawString(pct, 196, 258, 2);
   } else {
     tft.setTextPadding(HB_LARGURA - 16);
@@ -72,7 +74,9 @@ void desenharHermes(TFT_eSPI& tft, const hb::AppState& s,
   snprintf(sess, sizeof(sess), "%u sessao%s", (unsigned)a.sessions,
            a.sessions == 1 ? "" : "es");
   tft.setTextPadding(HB_LARGURA - 16);
-  tft.drawString(sess, 8, 280, 2);
+  // Zero sessoes fica em branco, igual a tela do Claude (screen_claude.cpp):
+  // "0 sessoes" e ruido quando ja sabemos que nao ha nenhuma.
+  tft.drawString(a.sessions ? sess : "", 8, 280, 2);
   tft.setTextPadding(0);
 }
 

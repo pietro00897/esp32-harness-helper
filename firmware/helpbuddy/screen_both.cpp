@@ -62,9 +62,10 @@ static void cartao(TFT_eSPI& tft, const hb::Tema& t, const hb::AgentState& a,
   // fica presa na tela para sempre (o mesmo bug do Task 9 achado 1, agora no
   // cartao duplo em vez da tela do Claude).
   if (a.usage.presente) {
+    // Trava em [0,100]: ver hb::clampPct em format.h.
     tft.drawRect(tx, y0 + 108, 120, 10, t.textoFraco);
     tft.fillRect(tx + 1, y0 + 109, 118, 8, t.fundo);
-    tft.fillRect(tx + 1, y0 + 109, (118 * a.usage.sessionPct) / 100, 8, t.acento);
+    tft.fillRect(tx + 1, y0 + 109, (118 * hb::clampPct(a.usage.sessionPct)) / 100, 8, t.acento);
   } else {
     tft.fillRect(tx, y0 + 108, 120, 10, t.fundo);
   }

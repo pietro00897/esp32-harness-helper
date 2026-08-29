@@ -29,7 +29,15 @@ struct Usage {
 
 struct AgentState {
   State state = State::DISCONNECTED;
-  uint32_t since = 0;        // epoch em que entrou neste estado
+  // Epoch do ultimo evento relevante do agente - NAO necessariamente "epoch
+  // em que entrou neste estado". Falso para IDLE alcancado por decaimento de
+  // DONE (ver estadoEfetivo abaixo): o firmware muda o estado EFETIVO para
+  // IDLE sozinho, sem tocar em `since`, entao ele continua marcando o
+  // instante do Stop que gerou o DONE original, nao o instante do
+  // decaimento. Quem escrever o daemon deve preencher `since` com o
+  // instante do evento que produziu o estado (Stop, Notification, etc.), nao
+  // recalcula-lo a cada heartbeat.
+  uint32_t since = 0;
   std::string tool;          // vazio = sem ferramenta
   std::string project;
   std::string model;

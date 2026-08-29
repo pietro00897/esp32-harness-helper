@@ -34,6 +34,17 @@ inline std::string contagemRegressiva(int64_t segundos) {
   return std::string(buf);
 }
 
+// Trava um percentual em [0,100] no momento de desenhar. O daemon ainda nao
+// existe; o primeiro valor invalido acima de 100 (bug, corrupcao, ou so um
+// campo mal calculado) pintaria uma barra mais larga que o proprio contorno,
+// por cima do rotulo vizinho. Usado em sessionPct, weekPct e contextPct em
+// todas as telas que desenham barra.
+inline uint8_t clampPct(int valor) {
+  if (valor < 0) return 0;
+  if (valor > 100) return 100;
+  return (uint8_t)valor;
+}
+
 // Corta com til no fim. O til ocupa um dos caracteres do limite.
 inline std::string truncar(const std::string& s, size_t maximo) {
   if (maximo == 0) return "";

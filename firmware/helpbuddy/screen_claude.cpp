@@ -115,9 +115,12 @@ void desenharClaude(TFT_eSPI& tft, const hb::AppState& s,
     tft.drawString("5h", 8, 250, 2);
     tft.drawRect(30, 250, 160, 12, t.textoFraco);
     tft.fillRect(31, 251, 158, 10, t.fundo);
-    tft.fillRect(31, 251, (158 * a.usage.sessionPct) / 100, 10, corBarra);
+    // Trava em [0,100]: o daemon ainda nao existe, e um valor invalido
+    // pintaria uma barra mais larga que o proprio contorno.
+    const uint8_t sessionPct = hb::clampPct(a.usage.sessionPct);
+    tft.fillRect(31, 251, (158 * sessionPct) / 100, 10, corBarra);
     char pct[8];
-    snprintf(pct, sizeof(pct), "%u%%", (unsigned)a.usage.sessionPct);
+    snprintf(pct, sizeof(pct), "%u%%", (unsigned)sessionPct);
     tft.drawString(pct, 196, 250, 2);
 
     const int64_t faltam = (int64_t)a.usage.resetsAt - (int64_t)agoraEpoch;
@@ -126,7 +129,10 @@ void desenharClaude(TFT_eSPI& tft, const hb::AppState& s,
     tft.setTextColor(t.textoFraco, t.fundo);
     tft.setTextPadding(HB_LARGURA - 16);
     tft.drawString("uso indisponivel", 8, 250, 2);
-    tft.drawString("", 8, 266, 2);
+    // fillRect explicito sobre a banda conhecida (altura real da fonte 2),
+    // em vez de um drawString("") cujo padding era um chute sobre se a
+    // altura da fonte cobre mesmo a linha inteira.
+    tft.fillRect(8, 266, HB_LARGURA - 16, tft.fontHeight(2), t.fundo);
   }
 
   // Contexto e modelo. Mesmo mecanismo do bloco de uso acima: quando o dado
@@ -137,11 +143,12 @@ void desenharClaude(TFT_eSPI& tft, const hb::AppState& s,
     tft.drawString("ctx", 8, 284, 2);
     tft.drawRect(30, 284, 100, 8, t.textoFraco);
     tft.fillRect(31, 285, 98, 6, t.fundo);
-    tft.fillRect(31, 285, (98 * a.contextPct) / 100, 6, t.texto);
+    tft.fillRect(31, 285, (98 * hb::clampPct(a.contextPct)) / 100, 6, t.texto);
   } else {
-    tft.setTextColor(t.textoFraco, t.fundo);
-    tft.setTextPadding(HB_LARGURA - 16);
-    tft.drawString("", 8, 284, 2);
+    // fillRect explicito sobre a banda conhecida (rotulo "ctx" + barra,
+    // cobertas pela altura real da fonte 2), em vez de um drawString("")
+    // cujo padding era um chute sobre a cobertura.
+    tft.fillRect(8, 284, HB_LARGURA - 16, tft.fontHeight(2), t.fundo);
   }
   // y=292: fonte 2 mede 16px de altura (medido via TFT_eSPI::fontHeight),
   // entao esta linha ocupa as linhas 292-307. Router::desenharPontos desenha
