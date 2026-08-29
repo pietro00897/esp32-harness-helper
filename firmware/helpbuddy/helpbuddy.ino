@@ -29,6 +29,12 @@ void setup() {
 }
 
 void loop() {
+  // Alterna contextPct entre um valor real e "desconhecido" (-1) a cada 2s,
+  // para exercitar na tela o caminho que limpa a barra de contexto quando o
+  // dado some (fix de regressao do Task 9, achado 1).
+  const bool contextoConhecido = (millis() / 2000) % 2 == 0;
+  estado.claude.contextPct = contextoConhecido ? 34 : -1;
+
   ui::desenharClaude(tft, estado, 1252, millis(), false);
   delay(1000 / HB_FPS_ANIMACAO);
 }

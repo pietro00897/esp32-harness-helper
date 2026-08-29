@@ -45,13 +45,41 @@ void desenharClaude(TFT_eSPI& tft, const hb::AppState& s,
     tft.drawString(t.nome, 8, 5, 2);
   }
 
-  // Mascote: oscila 2 px em senoide enquanto o estado tem pulso.
+  // Mascote: oscila em senoide enquanto o estado tem pulso. Amplitude maxima
+  // em pixels - usada tanto no calculo do deslocamento quanto para saber a
+  // faixa constante de linhas que precisa ser repintada a cada frame (ver
+  // comentario abaixo). Se a amplitude ou a altura do sprite mudarem, a
+  // faixa se ajusta sozinha porque e calculada a partir destas mesmas
+  // constantes.
+  const int kAmplitudeMascote = 2;
   const uint16_t periodo = hb::pulsoDoEstado(a.state);
-  const int desloc = periodo ? (int)(2.0f * sinf(6.2831f * (ms % periodo) / periodo)) : 0;
+  const int desloc = periodo
+      ? (int)(kAmplitudeMascote * sinf(6.2831f * (ms % periodo) / periodo))
+      : 0;
   const int sx = (HB_LARGURA - clawd::kLargura) / 2;
+  const int syBase = 40;
+  const int sy = syBase + desloc;
+
+  // desenharSprite so repinta as linhas [sy, sy+kAltura) do frame atual.
+  // Como sy oscila entre quadros, uma linha coberta num quadro pode ficar
+  // fora da caixa no proximo, e nunca seria apagada. A faixa
+  // [bandaTopo, bandaFundo) e constante entre quadros (nao depende de
+  // desloc), entao apagamos manualmente, a cada quadro, a parte dela que o
+  // sprite nao esta cobrindo agora. Resultado: toda linha da faixa e
+  // pintada em todo quadro, seja pelo sprite (com sua propria mascara) seja
+  // pelo fundo aqui.
+  const int bandaTopo = syBase - kAmplitudeMascote;
+  const int bandaFundo = syBase + kAmplitudeMascote + clawd::kAltura;
+  if (sy > bandaTopo) {
+    tft.fillRect(sx, bandaTopo, clawd::kLargura, sy - bandaTopo, t.fundo);
+  }
+  if (sy + clawd::kAltura < bandaFundo) {
+    tft.fillRect(sx, sy + clawd::kAltura, clawd::kLargura,
+                 bandaFundo - (sy + clawd::kAltura), t.fundo);
+  }
   desenharSprite(tft, clawd::kFrames[poseDoEstado(a.state)],
                  clawd::kMascaras[poseDoEstado(a.state)],
-                 clawd::kLargura, clawd::kAltura, sx, 40 + desloc, t.fundo);
+                 clawd::kLargura, clawd::kAltura, sx, sy, t.fundo);
 
   // Estado e cronometro.
   tft.setTextDatum(TL_DATUM);
@@ -100,13 +128,19 @@ void desenharClaude(TFT_eSPI& tft, const hb::AppState& s,
     tft.drawString("", 8, 266, 2);
   }
 
-  // Contexto e modelo.
+  // Contexto e modelo. Mesmo mecanismo do bloco de uso acima: quando o dado
+  // e desconhecido, a linha e sobrescrita com um drawString de padding
+  // largo em vez de deixar a barra da rodada anterior no ar.
   if (a.contextPct >= 0) {
     tft.setTextColor(t.textoFraco, t.fundo);
     tft.drawString("ctx", 8, 284, 2);
     tft.drawRect(30, 284, 100, 8, t.textoFraco);
     tft.fillRect(31, 285, 98, 6, t.fundo);
     tft.fillRect(31, 285, (98 * a.contextPct) / 100, 6, t.texto);
+  } else {
+    tft.setTextColor(t.textoFraco, t.fundo);
+    tft.setTextPadding(HB_LARGURA - 16);
+    tft.drawString("", 8, 284, 2);
   }
   tft.setTextPadding(HB_LARGURA - 16);
   tft.drawString(a.model.c_str(), 8, 298, 2);
