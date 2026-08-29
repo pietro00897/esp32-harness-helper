@@ -22,8 +22,9 @@ void desenharSprite(TFT_eSPI& tft, const uint16_t* px, const uint8_t* mascara,
   }
 }
 
-// Indice do sprite do Clawd conforme o estado.
-static int poseDoEstado(hb::State s) {
+// Indice do sprite do Clawd conforme o estado. Declarado em ui.h: tambem
+// usado por screen_both.cpp para a tela dupla mostrar a mesma pose.
+int poseDoEstado(hb::State s) {
   switch (s) {
     case hb::State::WORKING:   return 0;
     case hb::State::NEEDS_YOU: return 1;
@@ -142,8 +143,15 @@ void desenharClaude(TFT_eSPI& tft, const hb::AppState& s,
     tft.setTextPadding(HB_LARGURA - 16);
     tft.drawString("", 8, 284, 2);
   }
+  // y=292: fonte 2 mede 16px de altura (medido via TFT_eSPI::fontHeight),
+  // entao esta linha ocupa as linhas 292-307. Router::desenharPontos desenha
+  // os pontos de pagina em HB_ALTURA-7=313 (raio 3, linhas 310-316): as duas
+  // faixas nao se tocam. O antigo y=298 ocupava 298-313, direto sob os
+  // pontos em 312 - um modelo longo (padding de HB_LARGURA-16) apagava os
+  // pontos a cada quadro. 292 tambem fica abaixo da barra de contexto (fillRect
+  // em y=284, altura 8 -> termina em 291), entao nao arranha a barra.
   tft.setTextPadding(HB_LARGURA - 16);
-  tft.drawString(a.model.c_str(), 8, 298, 2);
+  tft.drawString(a.model.c_str(), 8, 292, 2);
   tft.setTextPadding(0);
 }
 

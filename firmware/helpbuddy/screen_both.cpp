@@ -74,9 +74,18 @@ static void cartao(TFT_eSPI& tft, const hb::Tema& t, const hb::AgentState& a,
 void desenharAmbos(TFT_eSPI& tft, const hb::AppState& s,
                    uint32_t agoraEpoch, uint32_t ms, bool completo) {
   (void)ms;
-  cartao(tft, hb::temaClaude(), s.claude, clawd::kFrames[0], clawd::kMascaras[0],
-         clawd::kLargura, clawd::kAltura, 0, agoraEpoch, completo);
+  // Clawd precisa da mesma pose que a tela individual do Claude (ver
+  // poseDoEstado em ui.h/screen_claude.cpp) - antes o indice 0 era fixo,
+  // sempre a pose de TRABALHANDO (martelando), entao um Claude LIVRE ou
+  // SEM CONEXAO aparecia martelando ao lado do rotulo errado.
+  const int poseClaude = poseDoEstado(s.claude.state);
+  cartao(tft, hb::temaClaude(), s.claude, clawd::kFrames[poseClaude],
+         clawd::kMascaras[poseClaude], clawd::kLargura, clawd::kAltura, 0,
+         agoraEpoch, completo);
   if (completo) tft.drawFastHLine(0, 147, HB_LARGURA, hb::temaHermes().acento);
+  // Hermes nao tem poses por estado (so o ciclo de 8 frames de animacao, ver
+  // desenharHermes), entao o frame 0 fixo aqui e intencional, nao o mesmo
+  // bug do Clawd: nao ha "pose errada" possivel para ele nesta tela.
   cartao(tft, hb::temaHermes(), s.hermes, hermes::kFrames[0], hermes::kMascaras[0],
          hermes::kLargura, hermes::kAltura, 148, agoraEpoch, completo);
 }
