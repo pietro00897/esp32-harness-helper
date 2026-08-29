@@ -51,14 +51,24 @@ void loop() {
 #if HB_MODO_DEMO
   // Cicla os estados a cada 6 s para julgar o visual sem daemon. Isola por
   // completo do caminho real: nada aqui roda quando HB_MODO_DEMO e 0.
-  static const hb::State ciclo[] = {hb::State::WORKING, hb::State::NEEDS_YOU,
-                                    hb::State::DONE, hb::State::IDLE,
-                                    hb::State::DISCONNECTED};
+  //
+  // Claude e Hermes tem ciclos DIFERENTES: o protocolo nao tem sinal
+  // equivalente a NEEDS_YOU para o Hermes (ele nao expoe "esperando
+  // aprovacao" - ver "Modelo de estado" no spec), entao usar o mesmo ciclo
+  // de 5 estados para os dois faria o demo mostrar um Hermes chamando o
+  // usuario e pulsando a borda ambar - um estado que o produto real nunca
+  // produz para ele. O ciclo do Hermes tem 4 estados, sem NEEDS_YOU.
+  static const hb::State cicloClaude[] = {hb::State::WORKING, hb::State::NEEDS_YOU,
+                                          hb::State::DONE, hb::State::IDLE,
+                                          hb::State::DISCONNECTED};
+  static const hb::State cicloHermes[] = {hb::State::WORKING, hb::State::DONE,
+                                          hb::State::IDLE, hb::State::DISCONNECTED};
   const int i = (ms / 6000) % 5;
-  if (demoEstado.claude.state != ciclo[i]) {
-    demoEstado.claude.state = ciclo[i];
+  const int j = (ms / 6000) % 4;
+  if (demoEstado.claude.state != cicloClaude[i]) {
+    demoEstado.claude.state = cicloClaude[i];
     demoEstado.claude.since = demoEpoch;
-    demoEstado.claude.tool = (ciclo[i] == hb::State::WORKING) ? "Bash" : "";
+    demoEstado.claude.tool = (cicloClaude[i] == hb::State::WORKING) ? "Bash" : "";
     demoEstado.claude.project = "Esp32";
     demoEstado.claude.sessions = 2;
     demoEstado.claude.contextPct = 34;
@@ -67,7 +77,9 @@ void loop() {
     demoEstado.claude.usage.sessionPct = 62;
     demoEstado.claude.usage.resetsAt = demoEpoch + 7080;
     demoEstado.claude.usage.coletadoEm = demoEpoch;
-    demoEstado.hermes.state = ciclo[(i + 2) % 5];
+  }
+  if (demoEstado.hermes.state != cicloHermes[j]) {
+    demoEstado.hermes.state = cicloHermes[j];
     demoEstado.hermes.since = demoEpoch;
     demoEstado.hermes.contextPct = 12;
     demoEstado.hermes.sessions = 1;
