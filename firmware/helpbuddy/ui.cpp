@@ -5,17 +5,25 @@
 
 namespace ui {
 
+// Acento da tela para a qual estamos indo, usado pelo wipe: o coral e o
+// dourado sao a marca de cada agente, entao a transicao precisa varrer com a
+// cor de destino, nao sempre a do Claude.
+static uint16_t acentoDaTela(hb::Tela t) {
+  return (t == hb::Tela::HERMES) ? hb::temaHermes().acento : hb::temaClaude().acento;
+}
+
 void Router::ir(hb::Tela destino, int direcao) {
   if (destino == tela_) return;
-  wipe(direcao);
+  wipe(destino, direcao);
   tela_ = destino;
   precisaCompleto_ = true;
 }
 
-// Wipe direcional: uma barra da cor de acento varre a tela. Custa ~31 ms,
-// suficiente para a troca parecer intencional em vez de um piscar.
-void Router::wipe(int direcao) {
-  const uint16_t cor = hb::temaClaude().acento;
+// Wipe direcional: uma barra da cor de acento da tela de destino varre a
+// tela. Custa ~31 ms, suficiente para a troca parecer intencional em vez de
+// um piscar.
+void Router::wipe(hb::Tela destino, int direcao) {
+  const uint16_t cor = acentoDaTela(destino);
   const int passo = 16;
   if (direcao >= 0) {
     for (int x = 0; x < HB_LARGURA; x += passo)
@@ -27,18 +35,27 @@ void Router::wipe(int direcao) {
 }
 
 void Router::processar(hb::Gesto g, const hb::AppState& s) {
-  // Auto-navegacao vence o gesto: se um agente chama, o buddy vai ate ele.
-  if (hb::deveAutoNavegar(claudeAnterior_, s.claude.state)) {
-    ir(hb::Tela::CLAUDE, +1);
-    alertaReconhecido_ = false;
-  }
+  const bool autoNavegou = hb::deveAutoNavegar(claudeAnterior_, s.claude.state);
+  const hb::Tela destino = hb::resolverTela(tela_, g, claudeAnterior_, s.claude.state);
   claudeAnterior_ = s.claude.state;
-  hermesAnterior_ = s.hermes.state;
+  // Hermes nao tem estado NEEDS_YOU no protocolo, entao nunca dispara
+  // auto-navegacao: nao ha nada equivalente a rastrear do lado dele.
+
+  // Auto-navegacao vence o gesto (hb::resolverTela ja decidiu o destino
+  // acima): se o Claude chama, o buddy vai ate ele e descarta qualquer
+  // gesto chegado no mesmo quadro. Sem isso, um swipe recebido no mesmo
+  // instante navegaria para longe da tela que acabou de ser forcada, e o
+  // alerta que causou o salto nunca seria visto.
+  if (autoNavegou) {
+    ir(destino, +1);
+    alertaReconhecido_ = false;
+    return;
+  }
 
   if (g == hb::Gesto::SWIPE_ESQ) {
-    ir(hb::proximaTela(tela_, g), +1);
+    ir(destino, +1);
   } else if (g == hb::Gesto::SWIPE_DIR) {
-    ir(hb::proximaTela(tela_, g), -1);
+    ir(destino, -1);
   } else if (g == hb::Gesto::TOQUE) {
     alertaReconhecido_ = true;
   } else if (g == hb::Gesto::TOQUE_LONGO) {

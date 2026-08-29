@@ -29,7 +29,7 @@ class Router {
 
  private:
   void ir(hb::Tela destino, int direcao);
-  void wipe(int direcao);
+  void wipe(hb::Tela destino, int direcao);
   void desenharPontos();
   void desenharBordaAlerta(const hb::AppState& s, uint32_t ms);
 
@@ -39,7 +39,9 @@ class Router {
   bool alertaReconhecido_ = false;
   bool diagnostico_ = false;
   hb::State claudeAnterior_ = hb::State::DISCONNECTED;
-  hb::State hermesAnterior_ = hb::State::DISCONNECTED;
+  // Hermes nao tem estado NEEDS_YOU no protocolo (so o Claude chama o
+  // usuario), entao nao ha "hermesAnterior_" a rastrear: nunca haveria uma
+  // transicao para auto-navegar.
   const char* ssid_ = "";
   const char* ip_ = "";
 };

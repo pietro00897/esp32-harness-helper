@@ -93,4 +93,15 @@ inline bool deveAutoNavegar(State anterior, State novo) {
   return novo == State::NEEDS_YOU && anterior != State::NEEDS_YOU;
 }
 
+// Resolve a tela do proximo quadro combinando auto-navegacao e gesto: a
+// auto-navegacao vence. Se o Claude acabou de entrar em NEEDS_YOU, o destino
+// e sempre CLAUDE, e qualquer gesto chegado no mesmo quadro (inclusive um
+// swipe que levaria para outro lugar) e ignorado para a navegacao - mostrar
+// o alerta por pelo menos um quadro e o proposito da funcionalidade. Fora
+// desse caso, quem decide e o gesto, via proximaTela.
+inline Tela resolverTela(Tela atual, Gesto g, State claudeAnterior, State claudeNovo) {
+  if (deveAutoNavegar(claudeAnterior, claudeNovo)) return Tela::CLAUDE;
+  return proximaTela(atual, g);
+}
+
 }  // namespace hb

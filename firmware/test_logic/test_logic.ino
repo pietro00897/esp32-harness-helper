@@ -244,6 +244,23 @@ void setup() {
   HB_CHECK(!hb::deveAutoNavegar(hb::State::NEEDS_YOU, hb::State::WORKING),   "sair de needs you nao navega");
   HB_CHECK(!hb::deveAutoNavegar(hb::State::WORKING,   hb::State::DONE),      "done nao auto-navega");
 
+  // agent_state.h :: resolverTela - a auto-navegacao vence o gesto do mesmo
+  // quadro. Um swipe que levaria para HERMES/AMBOS e descartado quando o
+  // Claude acabou de entrar em NEEDS_YOU: o destino e sempre CLAUDE.
+  HB_CHECK(hb::resolverTela(hb::Tela::HERMES, hb::Gesto::SWIPE_ESQ,
+                            hb::State::WORKING, hb::State::NEEDS_YOU) == hb::Tela::CLAUDE,
+           "auto-navegacao vence swipe esq no mesmo quadro");
+  HB_CHECK(hb::resolverTela(hb::Tela::AMBOS, hb::Gesto::SWIPE_DIR,
+                            hb::State::IDLE, hb::State::NEEDS_YOU) == hb::Tela::CLAUDE,
+           "auto-navegacao vence swipe dir no mesmo quadro");
+  // Sem transicao para NEEDS_YOU, resolverTela cai no gesto normalmente.
+  HB_CHECK(hb::resolverTela(hb::Tela::CLAUDE, hb::Gesto::SWIPE_ESQ,
+                            hb::State::WORKING, hb::State::WORKING) == hb::Tela::HERMES,
+           "sem auto-navegacao, gesto decide");
+  HB_CHECK(hb::resolverTela(hb::Tela::CLAUDE, hb::Gesto::SWIPE_ESQ,
+                            hb::State::NEEDS_YOU, hb::State::NEEDS_YOU) == hb::Tela::HERMES,
+           "permanecer em needs you nao rearma a precedencia");
+
   HB_REPORT();
 }
 
