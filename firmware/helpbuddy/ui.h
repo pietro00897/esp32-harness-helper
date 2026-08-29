@@ -10,6 +10,12 @@ namespace ui {
 void desenharSprite(TFT_eSPI& tft, const uint16_t* px, const uint8_t* mascara,
                     int w, int h, int x, int y, uint16_t fundo);
 
+// Indice do sprite do Clawd conforme o estado. Definido em screen_claude.cpp
+// e compartilhado com screen_both.cpp: a tela dupla precisa da mesma pose
+// que a tela individual do Claude, senao mostra o Clawd martelando
+// (frame 0, a pose de TRABALHANDO) ao lado de um rotulo LIVRE ou SEM CONEXAO.
+int poseDoEstado(hb::State s);
+
 void desenharClaude(TFT_eSPI& tft, const hb::AppState& s,
                     uint32_t agoraEpoch, uint32_t ms, bool completo);
 void desenharHermes(TFT_eSPI& tft, const hb::AppState& s,
@@ -42,6 +48,10 @@ class Router {
   hb::Tela tela_ = hb::Tela::CLAUDE;
   bool precisaCompleto_ = true;
   bool alertaReconhecido_ = false;
+  // Rastreia se a borda de alerta foi desenhada (visivel) no quadro
+  // anterior, para saber quando repintar os aneis com o fundo na borda de
+  // descida (alerta acabou de ser reconhecido ou de se encerrar).
+  bool bordaVisivelAnterior_ = false;
   bool diagnostico_ = false;
   hb::State claudeAnterior_ = hb::State::DISCONNECTED;
   // Hermes nao tem estado NEEDS_YOU no protocolo (so o Claude chama o

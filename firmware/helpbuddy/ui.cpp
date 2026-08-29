@@ -12,6 +12,14 @@ static uint16_t acentoDaTela(hb::Tela t) {
   return (t == hb::Tela::HERMES) ? hb::temaHermes().acento : hb::temaClaude().acento;
 }
 
+// Fundo da tela atual, usado para apagar a borda de alerta (fase apagada do
+// pulso e repintura na borda de descida). AMBOS mistura os dois temas, mas
+// o alerta so pode vir do Claude (Hermes nao tem NEEDS_YOU - ver
+// hb::deveAutoNavegar), entao o fundo do Claude e a aproximacao certa ali.
+static uint16_t fundoDaTela(hb::Tela t) {
+  return (t == hb::Tela::HERMES) ? hb::temaHermes().fundo : hb::temaClaude().fundo;
+}
+
 void Router::ir(hb::Tela destino, int direcao) {
   if (destino == tela_) return;
   wipe(destino, direcao);
@@ -74,11 +82,17 @@ void Router::desenhar(const hb::AppState& s, uint32_t agoraEpoch, uint32_t ms) {
     case hb::Tela::AMBOS:  desenharAmbos(tft_, s, agoraEpoch, ms, completo);  break;
   }
   desenharPontos();
-  if (!alertaReconhecido_) desenharBordaAlerta(s, ms);
+  // Sempre chamada, mesmo com o alerta reconhecido: desenharBordaAlerta e'
+  // quem decide se ha algo para desenhar ou para apagar (borda de descida).
+  desenharBordaAlerta(s, ms);
 }
 
 void Router::desenharPontos() {
-  const int y = HB_ALTURA - 8;
+  // y = HB_ALTURA - 7 = 313, raio 3 -> ocupa as linhas 310-316. A tela do
+  // Claude desenha o modelo em y=292 (fonte 2, 16px -> linhas 292-307), que
+  // termina antes de 310: sem essa folga o texto do modelo (padding de
+  // largura quase total) apagava os pontos a cada quadro. Ver screen_claude.cpp.
+  const int y = HB_ALTURA - 7;
   for (int i = 0; i < 3; i++) {
     const int x = HB_LARGURA / 2 - 16 + i * 16;
     tft_.fillCircle(x, y, 3, (i == (int)tela_) ? TFT_WHITE : hb::rgb565(0x44, 0x44, 0x44));
@@ -86,16 +100,35 @@ void Router::desenharPontos() {
 }
 
 // Borda ambar pulsante enquanto algum agente precisa de voce e o alerta nao
-// foi reconhecido com um toque.
+// foi reconhecido com um toque. "Pulsa ate ser visto, entao para" (spec) so
+// e verdade se alguem apagar os 3 aneis quando o alerta deixa de estar
+// ativo - nada mais nesta tela repinta essas linhas, entao sem isso elas
+// congelam na ultima cor desenhada ate a proxima troca de tela forcar um
+// repaint completo.
 void Router::desenharBordaAlerta(const hb::AppState& s, uint32_t ms) {
   const bool chamando = (s.claude.state == hb::State::NEEDS_YOU) ||
                         (s.hermes.state == hb::State::NEEDS_YOU);
-  if (!chamando) return;
+  const bool ativo = chamando && !alertaReconhecido_;
+  const uint16_t fundo = fundoDaTela(tela_);
+
+  if (!ativo) {
+    if (bordaVisivelAnterior_) {
+      for (int i = 0; i < 3; i++)
+        tft_.drawRect(i, i, HB_LARGURA - 2 * i, HB_ALTURA - 2 * i, fundo);
+      bordaVisivelAnterior_ = false;
+    }
+    return;
+  }
+
   const uint16_t periodo = hb::pulsoDoEstado(hb::State::NEEDS_YOU);
   const bool aceso = ((ms % periodo) < periodo / 2);
-  const uint16_t cor = aceso ? hb::corDeEstado(hb::State::NEEDS_YOU) : hb::rgb565(0x1A, 0x17, 0x14);
+  // Fase apagada usa o fundo do TEMA ATUAL, nao uma constante do Claude:
+  // sem isso, na tela do Hermes o pulso alternava ambar contra o quase-preto
+  // quente do Claude por cima do azul profundo do Hermes.
+  const uint16_t cor = aceso ? hb::corDeEstado(hb::State::NEEDS_YOU) : fundo;
   for (int i = 0; i < 3; i++)
     tft_.drawRect(i, i, HB_LARGURA - 2 * i, HB_ALTURA - 2 * i, cor);
+  bordaVisivelAnterior_ = true;
 }
 
 }  // namespace ui
