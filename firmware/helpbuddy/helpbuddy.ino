@@ -2,6 +2,7 @@
 
 #include "agent_state.h"
 #include "config.h"
+#include "touchcal.h"
 #include "ui.h"
 
 TFT_eSPI tft = TFT_eSPI();
@@ -11,6 +12,18 @@ void setup() {
   Serial.begin(115200);
   tft.init();
   tft.setRotation(0);
+
+  // Calibracao do touch: le a NVS; se nao houver dado valido, roda a
+  // calibracao interativa e persiste o resultado. tft.setTouch() precisa
+  // ser chamado com as constantes carregadas, senao o touch nao funciona
+  // mesmo com a calibracao salva.
+  uint16_t cal[5];
+  if (touchcal::carregar(cal)) {
+    tft.setTouch(cal);
+  } else {
+    touchcal::executar(tft);
+    if (touchcal::carregar(cal)) tft.setTouch(cal);
+  }
 
   estado.conectado = true;
   estado.claude.state = hb::State::WORKING;
