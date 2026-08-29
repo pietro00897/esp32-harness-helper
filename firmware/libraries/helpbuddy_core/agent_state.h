@@ -2,6 +2,8 @@
 #include <stdint.h>
 #include <string>
 
+#include "gesture.h"
+
 namespace hb {
 
 enum class State : uint8_t {
@@ -72,6 +74,23 @@ inline AppState aplicarTempo(AppState s, uint32_t agoraEpoch,
   s.claude.state = estadoEfetivo(s.claude, agoraEpoch);
   s.hermes.state = estadoEfetivo(s.hermes, agoraEpoch);
   return s;
+}
+
+enum class Tela : uint8_t { CLAUDE = 0, HERMES = 1, AMBOS = 2 };
+
+// Circular nos dois sentidos. SWIPE_ESQ avanca (o conteudo entra pela direita).
+inline Tela proximaTela(Tela atual, Gesto g) {
+  const int n = 3;
+  const int i = (int)atual;
+  if (g == Gesto::SWIPE_ESQ) return (Tela)((i + 1) % n);
+  if (g == Gesto::SWIPE_DIR) return (Tela)((i + n - 1) % n);
+  return atual;
+}
+
+// So a transicao PARA NEEDS_YOU chama o usuario. Permanecer nele nao renavega,
+// senao o buddy sequestraria a tela a cada quadro enquanto voce le a pergunta.
+inline bool deveAutoNavegar(State anterior, State novo) {
+  return novo == State::NEEDS_YOU && anterior != State::NEEDS_YOU;
 }
 
 }  // namespace hb

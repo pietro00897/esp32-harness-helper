@@ -19,4 +19,29 @@ void desenharAmbos(TFT_eSPI& tft, const hb::AppState& s,
 void desenharDiagnostico(TFT_eSPI& tft, const char* ssid, const char* ip,
                          uint32_t uptimeSeg, bool conectado);
 
+class Router {
+ public:
+  explicit Router(TFT_eSPI& tft) : tft_(tft) {}
+  void processar(hb::Gesto g, const hb::AppState& s);
+  void desenhar(const hb::AppState& s, uint32_t agoraEpoch, uint32_t ms);
+  void definirRede(const char* ssid, const char* ip) { ssid_ = ssid; ip_ = ip; }
+  hb::Tela tela() const { return tela_; }
+
+ private:
+  void ir(hb::Tela destino, int direcao);
+  void wipe(int direcao);
+  void desenharPontos();
+  void desenharBordaAlerta(const hb::AppState& s, uint32_t ms);
+
+  TFT_eSPI& tft_;
+  hb::Tela tela_ = hb::Tela::CLAUDE;
+  bool precisaCompleto_ = true;
+  bool alertaReconhecido_ = false;
+  bool diagnostico_ = false;
+  hb::State claudeAnterior_ = hb::State::DISCONNECTED;
+  hb::State hermesAnterior_ = hb::State::DISCONNECTED;
+  const char* ssid_ = "";
+  const char* ip_ = "";
+};
+
 }  // namespace ui

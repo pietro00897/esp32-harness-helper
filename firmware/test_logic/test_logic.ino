@@ -230,6 +230,20 @@ void setup() {
   HB_CHECK(hb::pulsoDoEstado(hb::State::IDLE) == 0, "IDLE nao pulsa");
   HB_CHECK(hb::pulsoDoEstado(hb::State::NEEDS_YOU) > 0, "NEEDS_YOU pulsa");
 
+  // agent_state.h :: navegacao circular
+  HB_CHECK(hb::proximaTela(hb::Tela::CLAUDE, hb::Gesto::SWIPE_ESQ) == hb::Tela::HERMES, "claude -> hermes");
+  HB_CHECK(hb::proximaTela(hb::Tela::HERMES, hb::Gesto::SWIPE_ESQ) == hb::Tela::AMBOS,  "hermes -> ambos");
+  HB_CHECK(hb::proximaTela(hb::Tela::AMBOS,  hb::Gesto::SWIPE_ESQ) == hb::Tela::CLAUDE, "ambos -> claude (circular)");
+  HB_CHECK(hb::proximaTela(hb::Tela::CLAUDE, hb::Gesto::SWIPE_DIR) == hb::Tela::AMBOS,  "claude -> ambos (para tras)");
+  HB_CHECK(hb::proximaTela(hb::Tela::CLAUDE, hb::Gesto::TOQUE)     == hb::Tela::CLAUDE, "toque nao navega");
+
+  // agent_state.h :: auto-navegacao so na transicao PARA NEEDS_YOU
+  HB_CHECK(hb::deveAutoNavegar(hb::State::WORKING,   hb::State::NEEDS_YOU), "entrou em needs you");
+  HB_CHECK(hb::deveAutoNavegar(hb::State::IDLE,      hb::State::NEEDS_YOU), "de livre para needs you");
+  HB_CHECK(!hb::deveAutoNavegar(hb::State::NEEDS_YOU, hb::State::NEEDS_YOU), "continuar em needs you nao renavega");
+  HB_CHECK(!hb::deveAutoNavegar(hb::State::NEEDS_YOU, hb::State::WORKING),   "sair de needs you nao navega");
+  HB_CHECK(!hb::deveAutoNavegar(hb::State::WORKING,   hb::State::DONE),      "done nao auto-navega");
+
   HB_REPORT();
 }
 
