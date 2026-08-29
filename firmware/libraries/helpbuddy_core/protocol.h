@@ -35,7 +35,17 @@ inline void lerAgente(JsonObjectConst o, AgentState& a, uint32_t recebidoEm) {
     a.usage.sessionPct = u["session_pct"] | 0;
     a.usage.weekPct    = u["week_pct"]    | 0;
     a.usage.resetsAt   = u["resets_at"]   | 0u;
-    a.usage.coletadoEm = recebidoEm;
+    // collected_at e' o epoch em que o daemon LEU o valor do statusLine, nao
+    // o epoch desta mensagem (recebidoEm/`t`). O daemon so atualiza esse
+    // numero quando ha sessao ativa reportando rate_limits, mas reenvia o
+    // objeto inteiro a cada heartbeat (10s) mesmo sem mudanca - se
+    // usassemos recebidoEm aqui, um valor de horas atras pareceria sempre
+    // fresco (agora > coletadoEm + 300s nunca seria verdade) e a barra de 5h
+    // nunca esmaeceria, mesmo mostrando um numero antigo com confianca de
+    // atual. O campo e opcional no protocolo (ainda nao existe daemon que o
+    // envie): cai em recebidoEm quando ausente, para nao quebrar nada
+    // enquanto o daemon nao for escrito.
+    a.usage.coletadoEm = u["collected_at"] | recebidoEm;
   }
 }
 

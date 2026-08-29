@@ -197,7 +197,7 @@ O daemon envia um objeto completo a cada mudança. Sem deltas.
       "sessions": 2,
       "model": "Opus 5",
       "context_pct": 34,
-      "usage": { "session_pct": 62, "resets_at": 1756412400, "week_pct": 41 },
+      "usage": { "session_pct": 62, "resets_at": 1756412400, "week_pct": 41, "collected_at": 1756399200 },
       "message": null
     },
     "hermes": {
@@ -226,6 +226,16 @@ que o Claude Code entrega ao statusLine — o mesmo dado do `/usage`, sem
 estimativa e sem chamada de rede. Só existe enquanto há sessão ativa, então o
 daemon **guarda o último valor conhecido com a hora de coleta** e o firmware o
 exibe esmaecido quando envelhecido, em vez de sumir com a barra.
+
+`usage.collected_at` (epoch, opcional) carrega essa hora de coleta. **Não pode
+ser o `t` do topo da mensagem**: o daemon reenvia o objeto inteiro a cada
+heartbeat (10 s) mesmo sem mudança, então se o firmware usasse `t` como hora
+de coleta o teste de envelhecimento (`agora > collected_at + 300`) nunca
+seria verdadeiro — um valor de horas atrás sempre pareceria ter acabado de
+chegar, e a barra jamais esmaeceria. `collected_at` é o instante em que o
+daemon *leu* o valor do statusLine, não o instante em que reenviou o objeto
+que o carrega. Campo ausente (daemon antigo, ou nunca houve sessão ativa)
+cai no `t` da mensagem — degrada para o comportamento anterior, não quebra.
 
 ## Design visual
 

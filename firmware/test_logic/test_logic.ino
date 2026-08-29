@@ -123,6 +123,34 @@ void setup() {
     HB_CHECK(s.recebidoEm == 1756400000,           "timestamp da mensagem");
   }
 
+  // protocol.h :: usage.collected_at - epoch da COLETA do valor pelo daemon,
+  // distinto do epoch desta mensagem (recebidoEm/"t"). Presente: usado tal
+  // qual, mesmo bem diferente de "t" (caso realista: statusLine coletou o
+  // valor minutos antes deste heartbeat).
+  {
+    const char* j = "{\"t\":1756400300,\"agents\":{"
+      "\"claude\":{\"state\":\"WORKING\",\"since\":1,"
+        "\"usage\":{\"session_pct\":62,\"resets_at\":1,\"collected_at\":1756400000}},"
+      "\"hermes\":{\"state\":\"IDLE\",\"since\":1}}}";
+    hb::AppState s;
+    HB_CHECK(hb::parsear(j, strlen(j), s), "parse com collected_at");
+    HB_CHECK(s.claude.usage.coletadoEm == 1756400000,
+             "collected_at presente prevalece sobre o t da mensagem");
+  }
+
+  // Ausente: cai no epoch da mensagem (recebidoEm), sem quebrar nada
+  // enquanto o daemon nao envia o campo.
+  {
+    const char* j = "{\"t\":1756400300,\"agents\":{"
+      "\"claude\":{\"state\":\"WORKING\",\"since\":1,"
+        "\"usage\":{\"session_pct\":62,\"resets_at\":1}},"
+      "\"hermes\":{\"state\":\"IDLE\",\"since\":1}}}";
+    hb::AppState s;
+    HB_CHECK(hb::parsear(j, strlen(j), s), "parse sem collected_at");
+    HB_CHECK(s.claude.usage.coletadoEm == 1756400300,
+             "collected_at ausente cai no t da mensagem");
+  }
+
   // Campos ausentes sao legitimos
   {
     const char* j = "{\"t\":100,\"agents\":{"
