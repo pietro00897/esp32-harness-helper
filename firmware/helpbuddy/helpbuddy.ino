@@ -25,8 +25,18 @@ void setup() {
   estado.claude.usage.resetsAt = 1000 + 7080;
   estado.claude.usage.coletadoEm = 1000;
 
+  estado.hermes.state = hb::State::IDLE;
+  estado.hermes.since = 1000;
+  estado.hermes.model = "Hermes 4 70B";
+  estado.hermes.contextPct = 12;
+  estado.hermes.sessions = 1;
+
   ui::desenharClaude(tft, estado, 1252, millis(), true);
 }
+
+// Ciclo de telas: Claude, Hermes, dupla, a cada 5s.
+enum class Tela { CLAUDE, HERMES, AMBOS };
+static Tela telaAtual = Tela::CLAUDE;
 
 void loop() {
   // Alterna contextPct entre um valor real e "desconhecido" (-1) a cada 2s,
@@ -35,6 +45,20 @@ void loop() {
   const bool contextoConhecido = (millis() / 2000) % 2 == 0;
   estado.claude.contextPct = contextoConhecido ? 34 : -1;
 
-  ui::desenharClaude(tft, estado, 1252, millis(), false);
+  const Tela nova = static_cast<Tela>((millis() / 5000) % 3);
+  const bool completo = (nova != telaAtual);
+  telaAtual = nova;
+
+  switch (telaAtual) {
+    case Tela::CLAUDE:
+      ui::desenharClaude(tft, estado, 1252, millis(), completo);
+      break;
+    case Tela::HERMES:
+      ui::desenharHermes(tft, estado, 1252, millis(), completo);
+      break;
+    case Tela::AMBOS:
+      ui::desenharAmbos(tft, estado, 1252, millis(), completo);
+      break;
+  }
   delay(1000 / HB_FPS_ANIMACAO);
 }
