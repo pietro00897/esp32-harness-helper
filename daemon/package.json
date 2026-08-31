@@ -1,0 +1,14 @@
+{
+  "name": "helpbuddy-daemon",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Observa Claude e Hermes e publica o estado para o ESP32",
+  "main": "src/principal.js",
+  "scripts": {
+    "start": "node src/principal.js",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
