@@ -1,6 +1,13 @@
 // firmware/tools/make_clawd.js
-// Desenha o Clawd (mascote caranguejo do Claude Code) em quatro poses e grava
-// os PNGs em assets_src/clawd/.
+// Desenha o mascote do Claude Code em quatro poses e grava os PNGs em
+// assets_src/clawd/.
+//
+// A referencia e o boneco do estado vazio ("No sessions found") do Claude Code,
+// nao o caranguejo: um corpo retangular de cantos chanfrados, dois olhos que
+// mudam de posicao conforme o estado, duas maos soltas ao lado do corpo (nao
+// presas por bracos), quatro pernas curtas e um cabo cinza saindo por tras,
+// arrastando para a esquerda. A ilustracao original e montada inteira de
+// retangulos - por isso aqui nao ha nenhuma curva nem diagonal.
 //
 // A arte e autorada como texto: cada pose e uma grade grossa de 28x25
 // caracteres, um caractere por pixel de design, ampliada 4x por vizinho mais
@@ -35,71 +42,79 @@ const PALETA = {
   'o': [0xd9, 0x77, 0x57, 0xff],  // coral: cor do corpo
   'm': [0xb1, 0x60, 0x44, 0xff],  // intermediario escuro (coral -> sombra)
   's': [0x8a, 0x4a, 0x32, 0xff],  // sombra
+  'g': [0x6b, 0x63, 0x5c, 0xff],  // cinza do cabo
+  'G': [0x39, 0x35, 0x30, 0xff],  // cinza escuro: plugue na ponta do cabo
 };
 
 // ---------------------------------------------------------------------------
-// Corpo comum. As quatro poses partem exatamente destas linhas: mesmo casco,
-// mesmas proporcoes, mesmas pernas. So garras, agachamento e olhos mudam.
+// Corpo comum. As quatro poses partem exatamente destas linhas: mesmo bloco,
+// mesmas proporcoes, mesmas pernas. So os olhos, as maos e o cabo mudam.
+//
+// O bloco ocupa as linhas 5-20 e as colunas 5-22: 16 x 18 celulas, 64 x 72 px
+// depois da ampliacao, quase quadrado como na referencia. Os cantos sao
+// chanfrados recuando duas colunas na primeira e na ultima linha e uma coluna
+// na segunda e na penultima -- e assim que um retangulo vira um retangulo
+// "arredondado" sem nenhuma curva. As linhas 21-22 sao as quatro pernas, e as
+// colunas 0-4 das linhas 21-22 ficam livres para o cabo passar.
+//
+// A altura foi escolhida para o boneco encher a caixa de 100 px: com o corpo
+// mais baixo sobravam 36 px mortos no topo do sprite e ele aparecia afundado
+// no meio da tela, longe da faixa do titulo.
 // ---------------------------------------------------------------------------
 //
 // colunas:      0         1         2
 //               0123456789012345678901234567
 
+// Linha cheia do corpo, sem olhos. Usada por si so e como base das variantes.
+const LISA = '.....#oooooooooooooooo#.....';
+// Olhos normais: dois blocos de 3 colunas, em 9-11 e 16-18.
+const OLHOS = '.....#oooeeeooooeeeooo#.....';
+// Olhos arregalados: os mesmos blocos com 4 colunas, em 8-11 e 16-19. E o
+// unico recurso que sobra para mudar a expressao num corpo feito so de
+// retangulos -- na ilustracao original a expressao vem justamente de mover e
+// redimensionar os olhos, nao de sobrancelha nem de boca.
+const OLHOS_LARGOS = '.....#ooeeeeooooeeeeoo#.....';
+
 const CORPO = {
-  12: '..........########..........',
-  13: '........#hhllooooom#........',
-  14: '......#hhlloooooooomm#......',
-  15: '.....#hlowewoooowewomm#.....',  // olhos: colunas 9-11 e 16-18
-  16: '.....#llowewoooowewomm#.....',
-  17: '.....#loowwwoooowwwomm#.....',
-  18: '.....#looooo#oo#oooomm#.....',  // cantos da boca
-  19: '......#looooo##oooomm#......',  // fundo da boca
-  20: '.......#ooooooommmss#.......',
-  21: '........#ooooommsss#........',
-  22: '.........##########.........',
-  23: '........ss.ss..ss.ss........',  // pernas
-  24: '........##.##..##.##........',
+   5: '.......##############.......',  // topo: canto chanfrado em 2 colunas
+   6: '......#llllllllllllll#......',
+   7: '.....#llllllllllllllll#.....',
+   8: '.....#oooooooooooooooo#.....',
+   9: OLHOS,   // as poses movem os olhos trocando estas
+  10: OLHOS,   // duas linhas e a 8 / a 11
+  11: LISA,
+  12: LISA,
+  13: LISA,
+  14: LISA,
+  15: LISA,
+  16: LISA,
+  17: LISA,
+  18: '.....#mmmmmmmmmmmmmmmm#.....',
+  19: '......#mmmmmmmmmmmmmm#......',
+  20: '.......##############.......',
+  21: '........mm..mm.mm..mm.......',  // quatro pernas
+  22: '........##..##.##..##.......',
 };
 
-// Garra esquerda: pincer aberto de 9x7, com as duas pontas afinando para uma
-// boca em V. E o elemento que carrega a silhueta -- por isso e grande.
-const GARRA_ESQ = [
-  '.##...##.',
-  '#h#...#o#',
-  '#hl#.#lo#',
-  '#lo###oo#',
-  '#loooooo#',
-  '.#ooomm#.',
-  '..#####..',
+// Mao: um retangulo solto de 3x3, sem braco que a ligue ao corpo. Na
+// ilustracao original as maos flutuam mesmo ao lado do tronco, e e disso que
+// vem a leitura de "boneco montado de pecas" em vez de "bicho".
+const MAO = [
+  'ooo',
+  'ooo',
+  'mmm',
 ];
 
-// A mesma garra virada para baixo, para as poses em que ela descansa ao lado
-// do corpo em vez de erguida.
-const GARRA_ESQ_BAIXO = GARRA_ESQ.slice().reverse();
+const X_MAO_ESQ = 1;
+const X_MAO_DIR = 24;
+const Y_MAO_BAIXO = 13;  // descansando, na altura do quadril
+const Y_MAO_ALTO = 4;    // erguida acima do ombro (topo do corpo e a linha 5)
 
-const espelha = (arte) => arte.map((l) => l.split('').reverse().join(''));
-const GARRA_DIR = espelha(GARRA_ESQ);
-const GARRA_DIR_BAIXO = espelha(GARRA_ESQ_BAIXO);
-
-// Garra grande: a garra usada erguida (trabalhando, pronto, o lado que acena
-// em acenando). E uma massa grossa -- nao uma linha fina -- com um entalhe no
-// meio da ponta que a corta em duas pontas (a pinca). Sem o entalhe e so um
-// blob; sem a massa e uma antena. Orientacao: ponta para a esquerda (coluna 0),
-// base (onde encosta no ombro do corpo) para a direita (coluna 6).
-const GARRA_GRANDE = [
-  '.#####.',
-  '#hhloo#',
-  '#hlloo#',
-  '.oloo##',  // entalhe: a ponta (coluna 0) recua aqui...
-  '.osoo##',  // ...e aqui, abrindo a pinca em duas pontas
-  '#mlloo#',
-  '#mmsoo#',
-  '.#####.',
-];
-const GARRA_GRANDE_DIR = espelha(GARRA_GRANDE);
-
-// Braco: tres pixels de carne entre dois de contorno.
-const BRACO = '#ooo#';
+// Cabo cinza saindo por tras do corpo e arrastando para a esquerda, com o
+// plugue escuro na ponta. Duas formas: reta e ondulada. Alternar entre elas de
+// uma pose para outra e o que da o meneio sutil do cabo na referencia.
+const CABO_RETO = ['Ggggg'];             // em y=21, colunas 0-4
+const CABO_ONDA = ['....g', 'Gggg.'];    // em y=20, sobe uma linha antes do plugue
 
 // "z" do sono, 3x3, em creme para aparecer sobre o fundo escuro do tema.
 const ZZZ = ['hhh', '.h.', 'hhh'];
@@ -136,66 +151,57 @@ function corpo(tela, trocas = {}) {
   }
 }
 
-// Braco diagonal de cinco linhas, do ombro da garra ate o alto do casco.
-// `passo` = +1 desce para a direita (braco esquerdo), -1 para a esquerda.
-function braco(tela, x0, y0, passo) {
-  for (let i = 0; i < 5; i++) por(tela, [BRACO], x0 + i * passo, y0 + i);
+// As duas maos de uma vez, cada uma na sua altura. Nao ha braco a desenhar:
+// as maos sao pecas soltas (ver MAO).
+function maos(tela, yEsq, yDir) {
+  por(tela, MAO, X_MAO_ESQ, yEsq);
+  por(tela, MAO, X_MAO_DIR, yDir);
 }
 
 // ---------------------------------------------------------------------------
 // As quatro poses
 // ---------------------------------------------------------------------------
 
-// WORKING: as duas garras grossas erguidas junto aos ombros (nunca do topo do
-// casco), uma mais alta que a outra -- o meio de uma martelada alternada --
-// e sobrancelhas franzidas no lugar da linha de cima do olho.
+// WORKING: olhos descidos uma linha, olhando para o que ele esta fazendo, e as
+// maos em alturas diferentes -- o meio de uma digitada alternada. Cabo reto.
 function poseTrabalhando() {
   const t = telaVazia();
-  corpo(t, {
-    15: '.....#hlo###oooo###omm#.....',  // sobrancelhas baixas, olhar focado
-  });
-  por(t, GARRA_GRANDE, 0, 8);       // esquerda: no alto do golpe
-  por(t, GARRA_GRANDE_DIR, 21, 12); // direita: ja descendo, mais perto do corpo
+  corpo(t, { 9: LISA, 10: OLHOS, 11: OLHOS });
+  maos(t, 9, Y_MAO_BAIXO);
+  por(t, CABO_RETO, 0, 21);
   return t;
 }
 
-// NEEDS_YOU: uma garra grossa erguida junto ao ombro, de frente para quem
-// olha, acenando; a outra descansa junto ao corpo. Olhos bem abertos.
+// NEEDS_YOU: olhos arregalados e uma mao erguida acima do ombro, acenando; a
+// outra descansa. Cabo ondulado, para o quadro nao ficar parado enquanto ele
+// chama.
 function poseAcenando() {
   const t = telaVazia();
-  corpo(t);
-  por(t, GARRA_GRANDE_DIR, 21, 8);
-  por(t, GARRA_ESQ_BAIXO, 0, 16);
+  corpo(t, { 9: OLHOS_LARGOS, 10: OLHOS_LARGOS });
+  maos(t, Y_MAO_BAIXO, Y_MAO_ALTO);
+  por(t, CABO_ONDA, 0, 20);
   return t;
 }
 
-// DONE: as duas garras grossas erguidas simetricamente junto aos ombros, e um
-// sorriso largo.
+// DONE: olhos subidos uma linha (olhar para cima le como alivio) e as duas
+// maos erguidas simetricamente. Cabo reto.
 function posePronto() {
   const t = telaVazia();
-  corpo(t, {
-    18: '.....#loooo#oooo#ooomm#.....',
-    19: '......#loooo####ooomm#......',
-  });
-  por(t, GARRA_GRANDE, 0, 7);
-  por(t, GARRA_GRANDE_DIR, 21, 7);
+  corpo(t, { 8: OLHOS, 9: OLHOS, 10: LISA });
+  maos(t, Y_MAO_ALTO, Y_MAO_ALTO);
+  por(t, CABO_RETO, 0, 21);
   return t;
 }
 
-// IDLE: sem a linha de topo do casco (agachado), olhos fechados numa linha
-// escura, as duas garras recolhidas rente ao chao, e dois "z" subindo.
+// IDLE: olhos fechados -- uma unica linha escura em vez das duas do olho
+// aberto -- maos caidas, cabo largado e dois "z" subindo.
 function poseDormindo() {
   const t = telaVazia();
-  corpo(t, {
-    12: '............................',  // topo do casco removido: agachado
-    15: '.....#hloooooooooooomm#.....',
-    16: '.....#llo###oooo###omm#.....',  // olhos fechados
-    17: '.....#looooooooooooomm#.....',
-  });
-  por(t, GARRA_ESQ_BAIXO, 0, 16);
-  por(t, GARRA_DIR_BAIXO, 19, 16);
-  por(t, ZZZ, 23, 3);
-  por(t, ZZZ, 19, 7);
+  corpo(t, { 9: LISA, 10: OLHOS });
+  maos(t, Y_MAO_BAIXO, Y_MAO_BAIXO);
+  por(t, CABO_ONDA, 0, 20);
+  por(t, ZZZ, 23, 0);
+  por(t, ZZZ, 17, 2);
   return t;
 }
 
