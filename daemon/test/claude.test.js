@@ -97,7 +97,7 @@ test('evento sem hook_event_name e ignorado sem quebrar', () => {
   assert.equal(c.sessoes().length, 0);
 });
 
-test('modelo e contexto sao guardados quando vem', () => {
+test('modelo e guardado quando vem', () => {
   const c = new Claude();
   c.aplicar(ev('UserPromptSubmit', { model: 'Opus 5' }), 1000);
   assert.equal(c.sessoes()[0].model, 'Opus 5');

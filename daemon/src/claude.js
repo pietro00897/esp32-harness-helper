@@ -44,7 +44,10 @@ class Claude {
     s.ultimoEvento = agora;
     if (evento.cwd) s.project = path.basename(evento.cwd);
     if (evento.model) s.model = evento.model;
-    if (typeof evento.context_pct === 'number') s.contextPct = evento.context_pct;
+    // `contextPct` fica em -1 (desconhecido) e o firmware esconde a linha. O
+    // payload de hook nao carrega contexto nenhum -- quem tem o valor pronto e
+    // o statusLine, que nao roda no app desktop. Ler um campo que nunca chega
+    // seria generalidade especulativa; ver "Fora deste plano" no plano.
 
     const novoEstado = ESTADO_DO_HOOK[nome];
     if (!novoEstado) return;
