@@ -1,11 +1,21 @@
 #include "ui.h"
 
-#include "assets_clawd.h"
+#include "anim_acenando.h"
+#include "anim_andando.h"
+#include "anim_laptop.h"
+#include "anim_parado.h"
+#include "anim_pronto.h"
 #include "config.h"
 #include "format.h"
 #include "theme.h"
 
 namespace ui {
+
+// 4 px por celula: a caixa do palco (34 x 30) ocupa 136 x 120 px. Comeca em
+// y=28, logo abaixo da faixa do titulo, e termina em 148 - o rotulo de estado
+// comeca em 154.
+static const int kEscMascote = 4;
+static const int kTopoMascote = 28;
 
 void desenharSprite(TFT_eSPI& tft, const uint16_t* px, const uint8_t* mascara,
                     int w, int h, int x, int y, uint16_t fundo) {
@@ -29,66 +39,92 @@ void desenharSprite(TFT_eSPI& tft, const uint16_t* px, const uint8_t* mascara,
   tft.setSwapBytes(false);
 }
 
-// Indice do estado do mascote. Declarado em ui.h.
-int poseDoEstado(hb::State s) {
+void desenharAnim(TFT_eSPI& tft, const Anim& a, int quadro,
+                  int x, int y, int esc, uint16_t fundo) {
+  static uint16_t linha[HB_LARGURA];
+  const int larg = palco::kLarg * esc;
+  const uint8_t* q = a.celulas + (size_t)quadro * a.w * a.h;
+  const int dx = a.ox - palco::kCol0;   // deslocamento do recorte dentro da caixa
+  const int dy = a.oy - palco::kLin0;
+
+  tft.setSwapBytes(true);
+  for (int cl = 0; cl < palco::kAlt; cl++) {
+    // A linha so muda de celula a cada `esc` linhas de tela, entao ela e
+    // montada uma vez por linha de CELULA e empurrada `esc` vezes. Montar por
+    // linha de tela faria 4x mais busca de paleta sem mudar um pixel.
+    const int cy = cl - dy;
+    int p = 0;
+    for (int cc = 0; cc < palco::kLarg; cc++) {
+      const int cx = cc - dx;
+      uint16_t cor = fundo;
+      if (cy >= 0 && cy < a.h && cx >= 0 && cx < a.w) {
+        const uint8_t idx = q[cy * a.w + cx];
+        if (idx) cor = a.paleta[idx];
+      }
+      for (int k = 0; k < esc; k++) linha[p++] = cor;
+    }
+    for (int k = 0; k < esc; k++) {
+      tft.pushImage(x, y + cl * esc + k, larg, 1, linha);
+    }
+  }
+  tft.setSwapBytes(false);
+}
+
+// As cinco animacoes oficiais, uma por estado. LIVRE anda de lado e
+// DESCONECTADO fica parado: sao sprites diferentes agora, entao os dois nao
+// dependem mais so da palavra e da cor para se distinguirem.
+static const Anim kAnimLaptop   = {clawd_laptop::kLargura, clawd_laptop::kAltura,
+                                   clawd_laptop::kOrigemX, clawd_laptop::kOrigemY,
+                                   clawd_laptop::kNumQuadros, clawd_laptop::kMsPorQuadro,
+                                   clawd_laptop::kPaleta, clawd_laptop::kCelulas};
+static const Anim kAnimAcenando = {clawd_acenando::kLargura, clawd_acenando::kAltura,
+                                   clawd_acenando::kOrigemX, clawd_acenando::kOrigemY,
+                                   clawd_acenando::kNumQuadros, clawd_acenando::kMsPorQuadro,
+                                   clawd_acenando::kPaleta, clawd_acenando::kCelulas};
+static const Anim kAnimPronto   = {clawd_pronto::kLargura, clawd_pronto::kAltura,
+                                   clawd_pronto::kOrigemX, clawd_pronto::kOrigemY,
+                                   clawd_pronto::kNumQuadros, clawd_pronto::kMsPorQuadro,
+                                   clawd_pronto::kPaleta, clawd_pronto::kCelulas};
+static const Anim kAnimAndando  = {clawd_andando::kLargura, clawd_andando::kAltura,
+                                   clawd_andando::kOrigemX, clawd_andando::kOrigemY,
+                                   clawd_andando::kNumQuadros, clawd_andando::kMsPorQuadro,
+                                   clawd_andando::kPaleta, clawd_andando::kCelulas};
+static const Anim kAnimParado   = {clawd_parado::kLargura, clawd_parado::kAltura,
+                                   clawd_parado::kOrigemX, clawd_parado::kOrigemY,
+                                   clawd_parado::kNumQuadros, clawd_parado::kMsPorQuadro,
+                                   clawd_parado::kPaleta, clawd_parado::kCelulas};
+
+// A caixa do palco em ui.h tem que cobrir todo recorte, senao desenharAnim
+// escreve fora do buffer de linha e corta a arte. Trava na compilacao.
+#define HB_CABE(ns)                                                            \
+  static_assert(ns::kOrigemX >= palco::kCol0 && ns::kOrigemY >= palco::kLin0 && \
+                    ns::kOrigemX + ns::kLargura <= palco::kCol0 + palco::kLarg && \
+                    ns::kOrigemY + ns::kAltura <= palco::kLin0 + palco::kAlt,  \
+                #ns " nao cabe na caixa do palco declarada em ui.h")
+HB_CABE(clawd_laptop);
+HB_CABE(clawd_acenando);
+HB_CABE(clawd_pronto);
+HB_CABE(clawd_andando);
+HB_CABE(clawd_parado);
+#undef HB_CABE
+
+const Anim& animDoEstado(hb::State s) {
   switch (s) {
-    case hb::State::WORKING:   return 0;
-    case hb::State::NEEDS_YOU: return 1;
-    case hb::State::DONE:      return 2;
-    default:                   return 3;
+    case hb::State::WORKING:   return kAnimLaptop;
+    case hb::State::NEEDS_YOU: return kAnimAcenando;
+    case hb::State::DONE:      return kAnimPronto;
+    case hb::State::IDLE:      return kAnimAndando;
+    default:                   return kAnimParado;
   }
 }
 
-// Animacao por sequencia de batidas, nao por alternancia de dois quadros.
-// Cada estado tem N poses e uma sequencia que as toca com holds e poses raras
-// - uma piscada, um "!", um olho que abre. Alternar duas poses meio a meio le
-// como mecanico; e a irregularidade da sequencia que faz o loop nao parecer
-// loop. Padrao tirado do claude-desktop-buddy da Anthropic (MIT).
-//
-// ESTE BLOCO E GERADO: rodar `node tools/make_clawd.js` imprime os offsets e
-// as sequencias. Nao editar na mao - os offsets sao consequencia da ordem dos
-// grupos no script, e manter os dois lados a mao e como eles saem de sincronia.
-//
-// gerado por tools/make_clawd.js -- 15 quadros
-static const uint8_t kSeq_trabalhando[] = {0, 0, 1, 1, 2, 2, 3, 3, 4, 3, 4, 3, 4, 4};
-static const uint8_t kSeq_acenando[]    = {0, 1, 0, 1, 2, 2, 0, 1, 0, 1, 3, 0, 1, 2, 2};
-static const uint8_t kSeq_pronto[]      = {0, 1, 0, 1, 2, 2, 0, 1, 0, 0};
-static const uint8_t kSeq_livre[]       = {0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 2, 0, 0, 1, 1, 1};
-
-struct Animacao {
-  uint8_t base;         // primeiro quadro do grupo em clawd::kFrames
-  uint8_t nPoses;
-  const uint8_t* seq;   // indices RELATIVOS a base
-  uint8_t nSeq;
-  uint16_t ms;          // duracao de uma batida
-};
-
-// Indexada por poseDoEstado. As batidas sao multiplos de 100 ms de proposito:
-// o loop roda a HB_FPS_ANIMACAO (10 fps), e uma batida que nao seja multiplo
-// do periodo do loop e amostrada de forma desigual - umas aparecem uma vez,
-// outras duas, e o compasso da sequencia se perde.
-static constexpr Animacao kAnimacoes[4] = {
-    {0,  5, kSeq_trabalhando, (uint8_t)sizeof(kSeq_trabalhando), 200},
-    {5,  4, kSeq_acenando,    (uint8_t)sizeof(kSeq_acenando),    200},
-    {9,  3, kSeq_pronto,      (uint8_t)sizeof(kSeq_pronto),      200},
-    {12, 3, kSeq_livre,       (uint8_t)sizeof(kSeq_livre),       400},
-};
-
-// Se a arte ganhar ou perder um quadro sem a tabela acompanhar, o indice sai
-// do array de quadros e o firmware le memoria alheia - um bug que so
-// apareceria como lixo na tela, e so as vezes. Trava aqui, na compilacao.
-static_assert(kAnimacoes[3].base + kAnimacoes[3].nPoses == clawd::kNumFrames,
-              "tabela de animacao fora de sincronia com assets_clawd.h: "
-              "rode `node tools/make_clawd.js` e copie o bloco gerado");
-
+// O tempo de cada quadro vem da propria animacao oficial (12 fps no Lottie do
+// laptop, 80-90 ms nos GIFs), entao nao ha mais tabela de batidas a manter em
+// sincronia com a arte: o ritmo e o que a Anthropic desenhou.
 int quadroDoEstado(hb::State s, uint32_t ms) {
-  const Animacao& a = kAnimacoes[poseDoEstado(s)];
-  // DESCONECTADO congela de proposito. Ele compartilha as poses de LIVRE (as
-  // duas caem no mesmo indice em poseDoEstado), entao o movimento e a unica
-  // coisa que separa "livre" de "sem conexao" no mascote - e "sem conexao"
-  // tem que parecer morto.
-  if (s == hb::State::DISCONNECTED) return a.base;
-  return a.base + a.seq[(ms / a.ms) % a.nSeq];
+  const Anim& a = animDoEstado(s);
+  if (a.nQuadros <= 1) return 0;
+  return (int)((ms / a.msPorQuadro) % a.nQuadros);
 }
 
 // Faixa do titulo: nome do agente a esquerda, modelo a direita. O modelo saiu
@@ -120,17 +156,12 @@ void desenharClaude(TFT_eSPI& tft, const hb::AppState& s,
   }
   faixaTitulo(tft, t, a.model);
 
-  // Mascote: a animacao e a troca de quadro, com o sprite parado no lugar.
-  // A versao anterior oscilava o sprite inteiro em senoide, o que obrigava a
-  // apagar na mao a faixa que ele descobria ao subir ou descer; e nada disso
-  // existe na referencia, onde o corpo fica firme e so os bracos, as pernas e
-  // o cabo se mexem. Como sx e sy sao constantes e desenharSprite repinta o
-  // retangulo inteiro (usando o fundo onde a mascara diz que o pixel nao e
-  // visivel), nenhuma linha fica sem ser pintada e a faixa manual saiu.
-  const int quadro = quadroDoEstado(a.state, ms);
-  const int sx = (HB_LARGURA - clawd::kLargura) / 2;
-  desenharSprite(tft, clawd::kFrames[quadro], clawd::kMascaras[quadro],
-                 clawd::kLargura, clawd::kAltura, sx, 40, t.fundo);
+  // Mascote: 34 x 30 celulas do palco a 4 px por celula = 136 x 120 px,
+  // centrado na largura e comecando em y=28. desenharAnim pinta a caixa
+  // inteira em todo quadro, entao nao ha faixa a limpar na mao.
+  desenharAnim(tft, animDoEstado(a.state), quadroDoEstado(a.state, ms),
+               (HB_LARGURA - palco::kLarg * kEscMascote) / 2, kTopoMascote,
+               kEscMascote, t.fundo);
 
   // Verticais medidas, nao chutadas: fonte 4 = 26 px, fonte 2 = 16 px. Cada
   // linha abaixo declara a faixa que ocupa, e nenhuma encosta na seguinte -
@@ -140,11 +171,11 @@ void desenharClaude(TFT_eSPI& tft, const hb::AppState& s,
   tft.setTextPadding(HB_LARGURA - 16);
 
   tft.setTextColor(corEstado, t.fundo);
-  tft.drawString(hb::rotuloDeEstado(a.state), 8, 150, 4);   // 150-176
+  tft.drawString(hb::rotuloDeEstado(a.state), 8, 154, 4);   // 154-180
 
   const uint32_t decorrido = (agoraEpoch > a.since) ? (agoraEpoch - a.since) : 0;
   tft.setTextColor(t.texto, t.fundo);
-  tft.drawString(hb::duracaoCurta(decorrido).c_str(), 8, 180, 4);  // 180-206
+  tft.drawString(hb::duracaoCurta(decorrido).c_str(), 8, 184, 4);  // 184-210
 
   // Detalhe: ferramenta e projeto, ou a mensagem quando ele te chama.
   std::string detalhe;
@@ -154,7 +185,7 @@ void desenharClaude(TFT_eSPI& tft, const hb::AppState& s,
     detalhe = a.tool + (a.project.empty() ? "" : " . " + hb::truncar(a.project, 14));
   }
   tft.setTextColor(t.textoFraco, t.fundo);
-  tft.drawString(detalhe.c_str(), 8, 214, 2);               // 214-230
+  tft.drawString(detalhe.c_str(), 8, 216, 2);               // 216-232
 
   // Sessoes e contexto na mesma linha. O contexto era uma barra propria no
   // rodape; virou numero porque a barra que importa nesta tela e a de 5 h, e
@@ -173,7 +204,7 @@ void desenharClaude(TFT_eSPI& tft, const hb::AppState& s,
     snprintf(linhaSess + n, sizeof(linhaSess) - n, "%sctx %u%%",
              n ? " . " : "", (unsigned)hb::clampPct(a.contextPct));
   }
-  tft.drawString(linhaSess, 8, 234, 2);                     // 234-250
+  tft.drawString(linhaSess, 8, 236, 2);                     // 236-252
 
   // Barra da janela de 5h. Esmaece quando o dado esta velho (>5 min).
   if (a.usage.presente) {

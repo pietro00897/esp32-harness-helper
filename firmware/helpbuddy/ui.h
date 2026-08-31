@@ -17,15 +17,44 @@ void faixaTitulo(TFT_eSPI& tft, const hb::Tema& t, const std::string& modelo);
 void desenharSprite(TFT_eSPI& tft, const uint16_t* px, const uint8_t* mascara,
                     int w, int h, int x, int y, uint16_t fundo);
 
-// Indice do ESTADO do mascote (0..3), nao do quadro. Definido em
-// screen_claude.cpp. Cada estado tem dois quadros de animacao no
-// assets_clawd.h, entao o quadro e estado*2 + fase - ver quadroDoEstado.
-int poseDoEstado(hb::State s);
+// Uma animacao oficial do Clawd em grade de design: uma celula por pixel de
+// arte, um byte de indice de paleta por celula, ampliada na hora de desenhar.
+// Guardavamos o quadro ja ampliado em RGB565 mais mascara -- 23.800 bytes por
+// quadro contra os ~700 daqui.
+struct Anim {
+  uint8_t w, h;            // celulas do recorte
+  uint8_t ox, oy;          // origem do recorte no palco de 55x37
+  uint8_t nQuadros;
+  uint16_t msPorQuadro;
+  const uint16_t* paleta;  // indice 0 = transparente
+  const uint8_t* celulas;  // nQuadros * w * h
+};
 
-// Quadro do mascote (0..7): o estado mais a fase da animacao no instante
-// `ms`. Compartilhado com screen_both.cpp para que a tela dupla mostre o
-// mesmo quadro que a tela individual do Claude - antes o indice era fixo em
-// 0 ali, e um Claude LIVRE aparecia andando ao lado do rotulo errado.
+// Todas as animacoes oficiais sao recortes do MESMO palco de 55x37 celulas.
+// Desenhar pela posicao no palco, e nao pelo recorte, e o que mantem o Clawd
+// do mesmo tamanho e no mesmo lugar quando o estado muda: cada animacao tem um
+// recorte de tamanho diferente (o pulo do TERMINOU e 30 celulas de altura, o
+// Clawd parado tem 16). Estas quatro constantes sao a uniao dos recortes das
+// cinco animacoes que usamos, e um static_assert em screen_claude.cpp trava a
+// compilacao se alguma nao couber.
+namespace palco {
+static const int kCol0 = 15;   // primeira coluna usada
+static const int kLin0 = 7;    // primeira linha usada
+static const int kLarg = 34;   // celulas
+static const int kAlt = 30;
+}  // namespace palco
+
+// Desenha `quadro` de `a` com `esc` pixels por celula, com o canto do PALCO
+// (nao do recorte) em (x, y). Pinta a caixa inteira do palco em todo quadro,
+// usando `fundo` fora do recorte e nas celulas transparentes: quadros de
+// tamanhos diferentes se sucedem, e pular o que esta fora deixaria rastro do
+// anterior.
+void desenharAnim(TFT_eSPI& tft, const Anim& a, int quadro,
+                  int x, int y, int esc, uint16_t fundo);
+
+// A animacao de cada estado, e o quadro dela no instante `ms`. Compartilhados
+// com screen_both.cpp para que a tela dupla mostre o mesmo que a individual.
+const Anim& animDoEstado(hb::State s);
 int quadroDoEstado(hb::State s, uint32_t ms);
 
 void desenharClaude(TFT_eSPI& tft, const hb::AppState& s,

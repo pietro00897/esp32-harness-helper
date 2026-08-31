@@ -3,3 +3,4 @@ bench/statusline_capture.json
 bench/settings.json.bak
 firmware/.test_output.txt
 firmware/helpbuddy/secrets.h
+firmware/assets_src/oficial/
