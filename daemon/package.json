@@ -6,7 +6,9 @@
   "main": "src/principal.js",
   "scripts": {
     "start": "node src/principal.js",
-    "test": "node --test"
+    "test": "node --test",
+    "pausar-uso": "node pausar-uso.js",
+    "retomar-uso": "node retomar-uso.js"
   },
   "dependencies": {
     "ws": "^8.18.0"
