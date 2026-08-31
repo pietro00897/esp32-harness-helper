@@ -42,11 +42,18 @@ function lerToken(caminho) {
 // partir de 1970 na tela; um `week_pct` zerado diria "voce nao usou nada".
 const pct = (v) => {
   const n = parseFloat(v);
-  return Number.isFinite(n) ? Math.round(n * 100) : undefined;
+  if (!Number.isFinite(n)) return undefined;
+  // Trava em [0,100] AQUI: o firmware le este campo para dentro de um uint8_t
+  // (protocol.h), que trunca antes de o clampPct dele rodar -- um valor grande
+  // viraria um numero pequeno arbitrario e passaria por dado legitimo.
+  return Math.max(0, Math.min(100, Math.round(n * 100)));
 };
 const epoch = (v) => {
   const n = parseFloat(v);
-  return Number.isFinite(n) ? Math.round(n) : undefined;
+  // Piso de 1e9 (setembro de 2001): descarta uma data em texto lida como numero
+  // -- parseFloat("2026-08-31T...") devolve 2026, que viraria "reseta agora"
+  // para sempre, em silencio.
+  return Number.isFinite(n) && n > 1e9 ? Math.round(n) : undefined;
 };
 
 async function coletar({ token, buscar, agora }) {

@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { Claude } = require('../src/claude.js');
+const { Claude, DESPEJO } = require('../src/claude.js');
 
 function ev(nome, over) {
   return Object.assign({
@@ -101,4 +101,17 @@ test('modelo e guardado quando vem', () => {
   const c = new Claude();
   c.aplicar(ev('UserPromptSubmit', { model: 'Opus 5' }), 1000);
   assert.equal(c.sessoes()[0].model, 'Opus 5');
+});
+
+test('sessao sem evento ha uma hora e despejada', () => {
+  const c = new Claude();
+  c.aplicar(ev('PreToolUse', { tool_name: 'Bash' }), 1000);
+  assert.equal(c.sessoes(1000 + DESPEJO - 1).length, 1);
+  assert.equal(c.sessoes(1000 + DESPEJO).length, 0);
+});
+
+test('sessoes() sem argumento nao despeja nada', () => {
+  const c = new Claude();
+  c.aplicar(ev('Stop'), 1000);
+  assert.equal(c.sessoes().length, 1);
 });

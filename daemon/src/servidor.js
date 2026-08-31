@@ -25,16 +25,32 @@ function criar({ aoEvento, estadoAtual }) {
       // do usuario e bloqueia o Claude enquanto espera; um erro nosso nunca
       // pode virar um Claude travado.
       res.writeHead(200).end();
-      if (demais) return;
+      if (demais) {
+        console.error('[servidor] evento descartado: corpo acima de ' + MAX_CORPO + ' bytes');
+        return;
+      }
       try {
         aoEvento(JSON.parse(corpo));
       } catch (e) {
-        // JSON malformado: descarta e mantem o estado anterior.
+        // JSON malformado (ou aoEvento que lancou): descarta e mantem o estado
+        // anterior. So a mensagem, nunca o objeto de erro.
+        console.error('[servidor] evento descartado: ' + (e && e.message));
       }
     });
   });
 
+  // Sem ouvinte de 'error', uma porta ocupada (segunda instancia, ou restart
+  // antes do TIME_WAIT expirar) derruba o processo com stack em vez de dizer o
+  // que houve. So a mensagem, nunca o objeto: erros podem carregar a config da
+  // requisicao, e nela vai o cabecalho Authorization.
+  servidor.on('error', (e) => {
+    console.error('[servidor] erro de HTTP:', e && e.message);
+  });
+
   const wss = new WebSocketServer({ server: servidor, path: '/ws' });
+  wss.on('error', (e) => {
+    console.error('[servidor] erro de WebSocket:', e && e.message);
+  });
   wss.on('connection', (ws) => {
     // O ESP32 pede o objeto completo ao conectar; mandamos sem esperar o
     // pedido, porque ele reconecta sozinho depois de reset ou queda de WiFi e

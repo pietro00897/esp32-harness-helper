@@ -18,7 +18,14 @@ const DECAIMENTO_TERMINOU = 90;
 // Sem evento nenhum por este tempo, o estado passa a ser desconhecido. Mostrar
 // "nao sei" e preferivel a mentir "trabalhando" quando o app fechou no meio de
 // uma ferramenta.
-const SEM_EVENTOS = 60;
+// 300 s, nao 60: qualquer ferramenta longa (um build, uma suite de testes) fica
+// esse tempo todo sem emitir hook entre o PreToolUse e o PostToolUse, e com 60 s
+// a tela mostrava SEM CONEXAO no meio do trabalho -- o caso comum, nao uma borda.
+// A troca e deliberada: um Claude fechado no meio de uma ferramenta agora aparece
+// como TRABALHANDO por ate 5 min. Ferramenta longa e frequente; app fechado no
+// meio de tool e raro, e a frequencia decide. Alinhado com JANELA_ATIVA do
+// hermes.js, que antes contradizia este valor.
+const SEM_EVENTOS = 300;
 
 // O timeout de silencio vale SO para os estados de trabalho. TERMINOU e LIVRE
 // sao repouso: depois de um Stop nenhum hook dispara ate o usuario voltar, e
@@ -41,15 +48,18 @@ function decair(sessao, agora) {
   return sessao;
 }
 
-function vazio(agora) {
+// `desde` vem de fora: esta funcao e pura e nao tem memoria, e um `since` que
+// anda a cada segundo quebra o deduplicador de envio (a chave muda sempre) e faz
+// o firmware desenhar "0s" para sempre no cartao desconectado.
+function vazio(desde) {
   return {
-    estado: 'DESCONECTADO', desde: agora, tool: '', project: '',
+    estado: 'DESCONECTADO', desde, tool: '', project: '',
     model: '', contextPct: -1, message: '', sessions: 0,
   };
 }
 
-function agregar(sessoes, agora) {
-  if (!sessoes.length) return vazio(agora);
+function agregar(sessoes, agora, vazioDesde = agora) {
+  if (!sessoes.length) return vazio(vazioDesde);
 
   const vivas = sessoes.map((s) => decair(s, agora));
   let melhor = null;

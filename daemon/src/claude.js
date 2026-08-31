@@ -13,6 +13,11 @@ const ESTADO_DO_HOOK = {
   Stop: 'TERMINOU',
 };
 
+// Sessao sem evento ha muito tempo nao volta mais: o SessionEnd dela nunca vai
+// chegar (o app morreu, ou a sessao foi morta). Sem este despejo o Map cresce
+// para sempre num processo que roda por dias.
+const DESPEJO = 3600;
+
 function nova(id, agora) {
   return {
     id, estado: 'LIVRE', desde: agora, ultimoEvento: agora,
@@ -69,9 +74,14 @@ class Claude {
     }
   }
 
-  sessoes() {
+  sessoes(agora) {
+    if (agora !== undefined) {
+      for (const [id, s] of this._sessoes) {
+        if (agora - s.ultimoEvento >= DESPEJO) this._sessoes.delete(id);
+      }
+    }
     return [...this._sessoes.values()];
   }
 }
 
-module.exports = { Claude, ESTADO_DO_HOOK };
+module.exports = { Claude, ESTADO_DO_HOOK, DESPEJO };

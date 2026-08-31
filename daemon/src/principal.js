@@ -25,11 +25,26 @@ let sessoesHermes = [];
 let uso = null;
 let tokenMorto = false;
 
+// Instante em que cada agente ficou sem sessao nenhuma. Guardado aqui porque
+// `agregar` e pura: sem esta memoria o `since` do estado vazio andaria a cada
+// chamada, o deduplicador nunca economizaria envio, e o cronometro da tela
+// ficaria preso em "0s".
+const vazioDesde = { claude: 0, hermes: 0 };
+
+function agregarAgente(nome, sessoes, t) {
+  if (!sessoes.length) {
+    if (!vazioDesde[nome]) vazioDesde[nome] = t;
+    return agregar(sessoes, t, vazioDesde[nome]);
+  }
+  vazioDesde[nome] = 0;
+  return agregar(sessoes, t);
+}
+
 function estadoAtual() {
   const t = agora();
   return montar({
-    claude: agregar(claude.sessoes(), t),
-    hermes: agregar(sessoesHermes, t),
+    claude: agregarAgente('claude', claude.sessoes(t), t),
+    hermes: agregarAgente('hermes', sessoesHermes, t),
     uso,
     agora: t,
   });
@@ -108,6 +123,15 @@ setInterval(coletarUso, COLETA_USO_MS);
 // TERMINOU para LIVRE nao gera evento nenhum, e sem isto a tela ficaria em
 // TERMINOU ate o proximo hook.
 setInterval(() => publicar(true), HEARTBEAT_MS);
+
+// Rede de seguranca: o daemon roda por dias, e uma excecao solta em callback
+// assincrono o mataria em silencio. So a mensagem, nunca o objeto de erro.
+process.on('uncaughtException', (e) => {
+  console.error('[daemon] excecao nao capturada:', e && e.message);
+});
+process.on('unhandledRejection', (e) => {
+  console.error('[daemon] promessa rejeitada sem tratamento:', e && e.message);
+});
 
 for (const sinal of ['SIGINT', 'SIGTERM']) {
   process.on(sinal, () => { servidor.fechar(); process.exit(0); });
