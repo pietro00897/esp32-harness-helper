@@ -74,3 +74,13 @@ test('o objeto sobrevive a JSON.stringify/parse sem perder campo', () => {
   assert.equal(v.agents.claude.tool, 'Bash');
   assert.equal(v.agents.claude.sessions, 2);
 });
+
+test('estado desconhecido cai em DISCONNECTED, nao em undefined', () => {
+  // `undefined` viraria JSON sem o campo `state`, e o firmware leria lixo. O
+  // fallback e o que garante que o fio sempre carrega um dos cinco nomes.
+  for (const ruim of ['TYPO', '', null, undefined]) {
+    const o = montar({ claude: agente({ estado: ruim }), hermes: agente(), uso: null, agora: 1 });
+    assert.equal(o.agents.claude.state, 'DISCONNECTED', JSON.stringify(ruim));
+    assert.ok('state' in JSON.parse(JSON.stringify(o)).agents.claude);
+  }
+});
