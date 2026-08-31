@@ -26,9 +26,24 @@ const EVENTOS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse',
 const COMANDO = 'curl -s --max-time 0.3 --data-binary @- ' +
                 'http://127.0.0.1:8787/event || exit 0';
 
+// "Nao existe" e legitimo -- primeira instalacao. "Existe e esta invalido" NAO
+// e: seguir em frente reescreveria o arquivo so com `hooks`, apagando em
+// silencio permissions, statusLine e o resto da configuracao do usuario.
 function ler() {
-  try { return JSON.parse(fs.readFileSync(ARQUIVO, 'utf8')); }
-  catch (e) { return {}; }
+  let bruto;
+  try {
+    bruto = fs.readFileSync(ARQUIVO, 'utf8');
+  } catch (e) {
+    return {};   // nao existe ainda
+  }
+  if (!bruto.trim()) return {};
+  try {
+    return JSON.parse(bruto);
+  } catch (e) {
+    console.error(`ERRO: ${ARQUIVO} existe mas nao e JSON valido (${e.message}).`);
+    console.error('Nada foi alterado. Conserte o arquivo e rode de novo.');
+    process.exit(1);
+  }
 }
 
 function nossoHook(h) {
@@ -42,8 +57,12 @@ function main() {
 
   if (fs.existsSync(ARQUIVO)) {
     const bak = ARQUIVO + '.helpbuddy-bak';
-    fs.copyFileSync(ARQUIVO, bak);
-    console.log('backup em', bak);
+    // So na primeira vez: sobrescrever faria o backup virar "estado ja com
+    // hooks", e ele deixaria de servir para voltar ao original.
+    if (!fs.existsSync(bak)) {
+      fs.copyFileSync(ARQUIVO, bak);
+      console.log('backup em', bak);
+    }
   }
 
   j.hooks = j.hooks || {};
