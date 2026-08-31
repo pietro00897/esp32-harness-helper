@@ -7,7 +7,10 @@
 #define HB_LARGURA 240
 #define HB_ALTURA  320
 
-#define HB_WS_HOST "helpbuddy-pc.local"
+// IPv4 do PC, medido com ipconfig. Era "helpbuddy-pc.local", que NAO resolve:
+// nada no firmware chama MDNS.begin(), e nenhum daemon anuncia esse nome. Era
+// a falha mais provavel no primeiro uso.
+#define HB_WS_HOST "192.168.15.13"
 #define HB_WS_PORT 8787
 #define HB_WS_PATH "/ws"
 
