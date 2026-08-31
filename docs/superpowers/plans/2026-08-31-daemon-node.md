@@ -154,17 +154,30 @@ test('o decaimento preserva o `desde` do TERMINOU que o originou', () => {
   assert.equal(decair(s, 1200).desde, 1000);
 });
 
-test('sessao sem evento por 60s vira DESCONECTADO', () => {
+test('TRABALHANDO sem evento por 60s vira DESCONECTADO', () => {
   const s = sessao({ estado: 'TRABALHANDO', desde: 1000, ultimoEvento: 1000 });
   assert.equal(decair(s, 1000 + SEM_EVENTOS - 1).estado, 'TRABALHANDO');
   assert.equal(decair(s, 1000 + SEM_EVENTOS).estado, 'DESCONECTADO');
 });
 
-test('o timeout vence o decaimento', () => {
-  // Um TERMINOU velho E sem eventos e DESCONECTADO, nao LIVRE: nao sabemos se
-  // ele terminou ou se o app morreu no meio.
+test('PRECISA_DE_VOCE sem evento por 60s vira DESCONECTADO', () => {
+  const s = sessao({ estado: 'PRECISA_DE_VOCE', desde: 1000, ultimoEvento: 1000 });
+  assert.equal(decair(s, 1000 + SEM_EVENTOS).estado, 'DESCONECTADO');
+});
+
+test('TERMINOU sem evento NAO vira DESCONECTADO: decai para LIVRE', () => {
+  // Depois de um Stop nenhum hook dispara ate o usuario voltar. Se o timeout
+  // valesse aqui, toda sessao terminada viraria DESCONECTADO aos 60s e o LIVRE
+  // por decaimento seria inalcancavel.
   const s = sessao({ estado: 'TERMINOU', desde: 1000, ultimoEvento: 1000 });
-  assert.equal(decair(s, 2000).estado, 'DESCONECTADO');
+  assert.equal(decair(s, 2000).estado, 'LIVRE');
+});
+
+test('LIVRE sem evento continua LIVRE', () => {
+  // Sessao aberta e parada e o caso normal, nao um sintoma. Quem fecha sessao
+  // e o SessionEnd.
+  const s = sessao({ estado: 'LIVRE', desde: 1000, ultimoEvento: 1000 });
+  assert.equal(decair(s, 99999).estado, 'LIVRE');
 });
 
 test('sem sessao nenhuma o agente e DESCONECTADO com zero sessoes', () => {
@@ -246,10 +259,17 @@ const DECAIMENTO_TERMINOU = 90;
 // uma ferramenta.
 const SEM_EVENTOS = 60;
 
+// O timeout de silencio vale SO para os estados de trabalho. TERMINOU e LIVRE
+// sao repouso: depois de um Stop nenhum hook dispara ate o usuario voltar, e
+// aplicar o timeout ali faria toda sessao terminada virar DESCONECTADO aos 60 s,
+// antes de poder decair para LIVRE aos 90 s -- o LIVRE por decaimento seria
+// inalcancavel. DESCONECTADO significa "estado desconhecido", e uma sessao que
+// disse Stop limpo nao e desconhecida. Quem fecha sessao e o SessionEnd.
+const SUJEITOS_A_TIMEOUT = new Set(['TRABALHANDO', 'PRECISA_DE_VOCE']);
+
 function decair(sessao, agora) {
-  // O timeout vem ANTES do decaimento e vence: um TERMINOU velho e sem eventos
-  // pode ter terminado ou pode ter morrido no meio, e nao ha como distinguir.
-  if (agora - sessao.ultimoEvento >= SEM_EVENTOS) {
+  if (SUJEITOS_A_TIMEOUT.has(sessao.estado) &&
+      agora - sessao.ultimoEvento >= SEM_EVENTOS) {
     return Object.assign({}, sessao, { estado: 'DESCONECTADO' });
   }
   if (sessao.estado === 'TERMINOU' && agora - sessao.desde >= DECAIMENTO_TERMINOU) {
@@ -303,7 +323,7 @@ module.exports = { PRIORIDADE, DECAIMENTO_TERMINOU, SEM_EVENTOS, decair, agregar
 cd daemon && node --test test/estado.test.js
 ```
 
-Esperado: PASS, 9 testes.
+Esperado: PASS, 11 testes.
 
 - [ ] **Step 6: Commit**
 
@@ -1232,7 +1252,7 @@ testado nas tasks anteriores.
 - [ ] **Step 1: Instalar a dependência**
 
 ```bash
-cd daemon && npm install ws@^8.18.0
+cd daemon && npm install
 ```
 
 Esperado: `node_modules/` criado, `package-lock.json` gerado.
@@ -1409,14 +1429,18 @@ const servidor = servidorMod.criar({
 
 // Publica so quando o objeto muda de verdade, mais o heartbeat. Sem isto, cada
 // PostToolUse de uma sessao parada geraria um envio identico ao anterior.
-let ultimoTexto = '';
+let ultimaChave = '';
 let ultimoEnvio = 0;
 function publicar(forcar = false) {
   const obj = estadoAtual();
-  const texto = JSON.stringify(obj);
+  // Compara SO obj.agents, nao o objeto inteiro: `t` muda a cada segundo, e
+  // incluindo-o a comparacao seria sempre falsa -- o deduplicador nao
+  // economizaria envio nenhum. O `t` existe para o firmware saber a hora, nao
+  // para dizer se o estado mudou.
+  const chave = JSON.stringify(obj.agents);
   const t = Date.now();
-  if (!forcar && texto === ultimoTexto && t - ultimoEnvio < HEARTBEAT_MS) return;
-  ultimoTexto = texto;
+  if (!forcar && chave === ultimaChave && t - ultimoEnvio < HEARTBEAT_MS) return;
+  ultimaChave = chave;
   ultimoEnvio = t;
   servidor.difundir(obj);
 }
