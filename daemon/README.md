@@ -49,9 +49,15 @@ A chamada à API gasta um pouquinho da sua cota para medir a sua cota: um
 request de 1 token a cada 5 minutos, 288 por dia. Não há como medir sem
 gastar — os cabeçalhos só vêm numa resposta de verdade.
 
+**Não quer pagar esse custo?** Suba o daemon com `HB_SEM_USO=1` para
+desligar a coleta inteira. A barra de 5 h fica indisponível na tela (o
+resto — estado do Claude e do Hermes — continua funcionando normalmente).
+
 ## Variáveis de ambiente
 
 - `HB_HERMES_DB` — caminho do `state.db` do Hermes, se não estiver no padrão.
 - `HB_SETTINGS` — caminho do `settings.json` que `instalar.js` deve editar,
   se não for o padrão `~/.claude/settings.json`. Útil para testar o
   instalador contra um arquivo descartável em vez da configuração real.
+- `HB_SEM_USO=1` — desliga a coleta da janela de 5 h (o botão de pausa
+  citado acima).

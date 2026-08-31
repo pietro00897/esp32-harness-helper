@@ -18,6 +18,12 @@ const CAMINHO_TOKEN = path.join(os.homedir(), '.claude', '.credentials.json');
 const CAMINHO_HERMES = process.env.HB_HERMES_DB ||
   path.join(os.homedir(), 'AppData', 'Local', 'hermes', 'hermes-agent', 'state.db');
 
+// Botao de pausa da coleta de uso: ela gasta cota real (1 token a cada 5 min)
+// para medir a cota, e nem todo mundo quer pagar esse preco pela barra de 5h.
+// HB_SEM_USO=1 desliga a coleta inteira, sem precisar editar codigo. A barra
+// some da tela (uso.presente fica false) em vez de mostrar dado parado.
+const SEM_USO = process.env.HB_SEM_USO === '1';
+
 const agora = () => Math.floor(Date.now() / 1000);
 
 const claude = new Claude();
@@ -77,7 +83,7 @@ function publicar(forcar = false) {
 }
 
 async function coletarUso() {
-  if (tokenMorto) return;
+  if (SEM_USO || tokenMorto) return;
   const token = lerToken(CAMINHO_TOKEN);
   if (!token) return;
   try {
@@ -114,6 +120,7 @@ function lerHermes() {
 servidor.escutar(PORTA);
 console.error(`[daemon] ouvindo em http://127.0.0.1:${PORTA} (ws em /ws)`);
 console.error(`[daemon] hermes: ${CAMINHO_HERMES}`);
+if (SEM_USO) console.error('[uso] coleta desligada (HB_SEM_USO=1) -- barra de 5h fica indisponivel');
 
 lerHermes();
 coletarUso();
