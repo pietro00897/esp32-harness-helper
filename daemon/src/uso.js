@@ -37,13 +37,16 @@ function lerToken(caminho) {
   }
 }
 
+// undefined, nao 0: o protocolo trata campo ausente como legitimo, e zero
+// seria dado inventado. Um `resets_at` zerado viraria contagem regressiva a
+// partir de 1970 na tela; um `week_pct` zerado diria "voce nao usou nada".
 const pct = (v) => {
   const n = parseFloat(v);
-  return Number.isFinite(n) ? Math.round(n * 100) : 0;
+  return Number.isFinite(n) ? Math.round(n * 100) : undefined;
 };
 const epoch = (v) => {
   const n = parseFloat(v);
-  return Number.isFinite(n) ? Math.round(n) : 0;
+  return Number.isFinite(n) ? Math.round(n) : undefined;
 };
 
 async function coletar({ token, buscar, agora }) {

@@ -7,7 +7,13 @@ const path = require('node:path');
 const { lerToken, coletar, TokenExpirado } = require('../src/uso.js');
 
 function respostaCom(cabecalhos, status = 200) {
-  return async () => ({ ok: status < 400, status, headers: new Map(Object.entries(cabecalhos)) });
+  // Case-insensitive como o Headers real do fetch: um Map cru mascararia um
+  // erro de capitalizacao no nome do cabecalho.
+  const m = new Map(Object.entries(cabecalhos).map(([k, v]) => [k.toLowerCase(), v]));
+  return async () => ({
+    ok: status < 400, status,
+    headers: { get: (n) => m.get(String(n).toLowerCase()) },
+  });
 }
 
 test('lerToken tira o accessToken do formato direto', () => {
@@ -90,6 +96,29 @@ test('o token nunca aparece na mensagem de erro do TokenExpirado', async () => {
     assert.ok(!String(e.message).includes(segredo));
     assert.ok(!String(e.stack).includes(segredo));
   }
+});
+
+test('cabecalho de 7d ausente omite week_pct em vez de zerar', async () => {
+  const r = await coletar({
+    token: 't', agora: 5000,
+    buscar: respostaCom({
+      'anthropic-ratelimit-unified-5h-utilization': '0.5',
+      'anthropic-ratelimit-unified-5h-reset': '9000',
+    }),
+  });
+  assert.equal(r.session_pct, 50);
+  assert.equal(r.week_pct, undefined, 'zero diria "voce nao usou nada esta semana"');
+  assert.ok(!('week_pct' in JSON.parse(JSON.stringify(r))));
+});
+
+test('cabecalho de reset ausente omite resets_at em vez de zerar', async () => {
+  // Epoch 0 viraria uma contagem regressiva a partir de 1970 na tela.
+  const r = await coletar({
+    token: 't', agora: 5000,
+    buscar: respostaCom({ 'anthropic-ratelimit-unified-5h-utilization': '0.5' }),
+  });
+  assert.equal(r.session_pct, 50);
+  assert.equal(r.resets_at, undefined);
 });
 
 test('coletar manda o token no Authorization e um corpo minimo', async () => {
