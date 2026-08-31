@@ -1,27 +1,32 @@
 // firmware/tools/make_clawd.js
-// Desenha o mascote do Claude Code em oito quadros (quatro estados x duas
-// fases de animacao) e grava os PNGs em assets_src/clawd/.
+// Desenha o mascote do Claude Code e grava os PNGs em assets_src/clawd/.
 //
 // A referencia e o boneco que aparece no canto ao abrir uma sessao nova do
-// Claude Code. As proporcoes abaixo nao foram estimadas: foram medidas quadro
-// a quadro num video da animacao real (ffmpeg -> decodificador PNG -> despejo
-// da grade de pixels). O que a medicao mostrou:
+// Claude Code. As proporcoes nao foram estimadas: foram medidas quadro a
+// quadro num video da animacao real (ffmpeg -> decodificador PNG -> despejo da
+// grade de pixels). O que a medicao mostrou:
 //
 //   - o corpo e MAIS LARGO QUE ALTO: 23 x 17 px de origem, razao 1,35:1
 //   - cantos retos, sem chanfro, e sem contorno: coral chapado sobre o fundo
-//   - os olhos ficam colados nas bordas EXTERNAS (2 px de recuo de cada lado),
-//     com um vao largo no meio -- nao centralizados
-//   - os bracos sao tocos horizontais rentes ao corpo (nao pecas soltas),
-//     saindo a cerca de 35% da altura
+//   - os olhos ficam colados nas bordas EXTERNAS, com um vao largo no meio
+//   - os bracos sao tocos horizontais rentes ao corpo, nao pecas soltas
 //   - quatro pernas finas embaixo, com o vao do meio maior que os laterais
 //   - um cabo cinza fino arrastando para a esquerda
-//   - a animacao e um BALANCO DE BRACOS em contrafase, com o cabo
-//     acompanhando -- o corpo nao sobe nem desce
+//
+// A cena de TRABALHANDO vem de outra referencia: a animacao `clawd-typing` do
+// clawd-on-desk, onde o boneco aparece atras de um teclado com uma janela de
+// codigo acima dele que vai se preenchendo linha a linha.
+//
+// ANIMACAO. Cada estado tem N poses e uma SEQUENCIA DE BATIDAS que as toca com
+// pausas e repeticoes irregulares -- padrao tirado do claude-desktop-buddy da
+// Anthropic (MIT). Alternar duas poses meio a meio, como era antes, le como
+// mecanico; uma sequencia com holds e poses raras le como vivo. O firmware so
+// precisa saber o quadro-base de cada estado e a sequencia (ver ANIMACOES na
+// saida deste script, que e o que alimenta a tabela em screen_claude.cpp).
 //
 // A arte e autorada como texto: cada quadro e uma grade grossa de 28x25
 // caracteres, um caractere por pixel de design, ampliada 4x por vizinho mais
-// proximo para os 112x100 finais. Isso mantem as bordas duras (8-bit de
-// verdade) e deixa a arte diffavel, revisavel e editavel num editor de texto.
+// proximo para os 112x100 finais.
 //
 // uso: node tools/make_clawd.js [diretorio_de_saida]
 'use strict';
@@ -38,10 +43,6 @@ const GRADE_L = 28;   // colunas da grade grossa
 const GRADE_A = 25;   // linhas da grade grossa
 const ESCALA = 4;     // 28*4 = 112, 25*4 = 100
 
-// Paleta enxuta, porque a referencia e chapada: coral do corpo, um tom escuro
-// so para a aresta de baixo, o quase-preto dos olhos, o creme dos "z" e dois
-// cinzas para o cabo. Sem meio-tom de brilho -- o boneco original nao tem
-// sombreado nenhum, e inventar um o afasta da referencia.
 const PALETA = {
   '.': [0x00, 0x00, 0x00, 0x00],  // transparente (o firmware compoe o fundo)
   'e': [0x1a, 0x17, 0x14, 0xff],  // olho: quase preto
@@ -50,34 +51,53 @@ const PALETA = {
   'm': [0x9c, 0x51, 0x41, 0xff],  // coral escuro: aresta de baixo
   'g': [0x6b, 0x63, 0x5c, 0xff],  // cinza do cabo
   'G': [0x39, 0x35, 0x30, 0xff],  // cinza escuro: plugue na ponta do cabo
+  // Janela de codigo da cena de trabalho
+  'W': [0x2c, 0x30, 0x44, 0xff],  // fundo da janela (claro o bastante para
+                                  // separar do quase-preto do tema numa TN)
+  'w': [0x42, 0x48, 0x62, 0xff],  // barra de titulo da janela
+  'v': [0x4a, 0xde, 0x80, 0xff],  // linha de codigo verde
+  'b': [0x38, 0xbd, 0xf8, 0xff],  // linha de codigo azul
+  'y': [0xf5, 0xa5, 0x24, 0xff],  // linha de codigo amarela
+  'r': [0xe0, 0x5a, 0x4a, 0xff],  // bolinha vermelha da janela
+  'a': [0xe8, 0xa0, 0x30, 0xff],  // ambar: bolinha, "!" e brilho
+  // Teclado
+  'k': [0x8a, 0x93, 0xa0, 0xff],  // face da tecla
+  'K': [0x46, 0x4e, 0x5a, 0xff],  // vao entre teclas / moldura
+  'l': [0xd2, 0xda, 0xe6, 0xff],  // tecla acesa
 };
 
-// ---------------------------------------------------------------------------
-// Anatomia. Todas as poses partem destas mesmas linhas: so os olhos, a altura
-// dos bracos e o formato do cabo mudam.
-//
-// O corpo ocupa as colunas 5-22 (18) e as linhas 4-16 (13): 72 x 52 px depois
-// da ampliacao, razao 1,38:1 -- a mesma da referencia. Os bracos ocupam as
-// colunas 0-4 e 23-27, entao a silhueta de bracos abertos preenche os 112 px
-// de largura inteiros. As pernas ficam nas linhas 17-21, e as colunas 0-4 das
-// linhas 20-21 ficam livres para o cabo passar.
-// ---------------------------------------------------------------------------
-//
-// colunas:      0         1         2
-//               0123456789012345678901234567
+// Toda constante de linha do corpo tem que ter exatamente GRADE_L caracteres.
+// Sem esta checagem uma linha curta passa despercebida: `por` simplesmente nao
+// escreve as colunas que faltam, a linha de fundo continua com 28 e `valida`
+// aprova. Foi assim que OLHOS_LARGOS ficou com 27 e abriu um buraco da cor do
+// fundo na borda direita do corpo, exatamente na altura dos olhos -- o
+// "terceiro olho" que aparecia so no estado PRECISA DE VOCE.
+function linha(s) {
+  if (s.length !== GRADE_L) {
+    throw new Error(`linha com ${s.length} caracteres, esperado ${GRADE_L}: ${JSON.stringify(s)}`);
+  }
+  return s;
+}
 
-// Linha cheia do corpo, sem olhos.
-const LISA = '.....oooooooooooooooooo.....';
+// ---------------------------------------------------------------------------
+// Anatomia do boneco em pe (acenando / comemorando / dormindo).
+//
+// O corpo ocupa as colunas 5-22 e as linhas 4-16. Os bracos ocupam as colunas
+// 0-4 e 23-27. As pernas ficam nas linhas 17-21, e as colunas 0-4 das linhas
+// 20-21 ficam livres para o cabo passar.
+// ---------------------------------------------------------------------------
+//
+// colunas:             0         1         2
+//                      0123456789012345678901234567
+
+const LISA         = linha('.....oooooooooooooooooo.....');
 // Olhos normais: dois blocos de 3 colunas, recuados 2 das bordas do corpo, nas
 // colunas 7-9 e 18-20. O vao largo do meio e o que faz o boneco parecer o
 // boneco -- olhos centralizados dao outra criatura.
-const OLHOS = '.....ooeeeooooooooeeeoo.....';
-// Olhos arregalados: os mesmos blocos com 4 colunas, em 7-10 e 17-20. Sem boca
-// nem sobrancelha, mexer nos olhos e o unico recurso de expressao que sobra --
-// e e exatamente o recurso que a animacao original usa.
-const OLHOS_LARGOS = '.....ooeeeeoooooeeeeoo.....';
-// Aresta escura da base do corpo.
-const BASE = '.....mmmmmmmmmmmmmmmmmm.....';
+const OLHOS        = linha('.....ooeeeooooooooeeeoo.....');
+// Olhos arregalados: os mesmos blocos com 4 colunas, em 7-10 e 17-20.
+const OLHOS_LARGOS = linha('.....ooeeeeooooooeeeeoo.....');
+const BASE         = linha('.....mmmmmmmmmmmmmmmmmm.....');
 
 const CORPO = {
    4: LISA,
@@ -95,53 +115,89 @@ const CORPO = {
   16: BASE,
   // Quatro pernas: pares colados nas bordas e o vao do meio maior que os
   // laterais, como na referencia. Colunas 5-6, 9-10, 17-18 e 21-22.
-  17: '.....oo..oo......oo..oo.....',
-  18: '.....oo..oo......oo..oo.....',
-  19: '.....oo..oo......oo..oo.....',
-  20: '.....oo..oo......oo..oo.....',
-  21: '.....mm..mm......mm..mm.....',
+  17: linha('.....oo..oo......oo..oo.....'),
+  18: linha('.....oo..oo......oo..oo.....'),
+  19: linha('.....oo..oo......oo..oo.....'),
+  20: linha('.....oo..oo......oo..oo.....'),
+  21: linha('.....mm..mm......mm..mm.....'),
 };
 
-// Braco: um toco de 5 x 5 rente ao corpo, sem juncao nem contorno -- na
-// referencia braco e corpo sao uma massa continua de coral.
-const BRACO = [
-  'ooooo',
-  'ooooo',
-  'ooooo',
-  'ooooo',
-  'mmmmm',
-];
+// Braco: um toco de 5 x 5 rente ao corpo, sem juncao nem contorno.
+const BRACO = ['ooooo', 'ooooo', 'ooooo', 'ooooo', 'mmmmm'];
 
 const X_BRACO_ESQ = 0;
 const X_BRACO_DIR = 23;
 
-// Pernas alternadas, so para a caminhada. A perna "no ar" perde a ultima
-// linha e ganha a aresta escura uma linha acima, entao fica um pixel de
-// design (4 px na tela) mais curta que a que esta no chao. Sem isso o boneco
-// balanca os bracos com os quatro pes colados, que le como tremer, nao como
-// andar. As duas fases levantam pares cruzados: 1 e 3, depois 2 e 4.
-const PERNAS_PASSO = [
-  { 20: '.....mm..oo......mm..oo.....', 21: '.........mm..........mm.....' },
-  { 20: '.....oo..mm......oo..mm.....', 21: '.....mm..........mm.........' },
-];
-
-// Alturas do braco. O balanco da caminhada e a troca entre MEIO_ALTO e
-// MEIO_BAIXO nos dois lados em contrafase; ALTO e ALTO_2 sao o aceno e a
-// comemoracao, e BAIXO e o braco caido.
 const Y_ALTO = 2;
 const Y_ALTO_2 = 4;
-const Y_MEIO_ALTO = 8;
-const Y_MEIO_BAIXO = 10;
 const Y_BAIXO = 11;
 
 // Cabo cinza saindo por tras do corpo e arrastando para a esquerda, com o
-// plugue escuro na ponta. As duas formas alternam junto com os bracos: e esse
-// meneio, e nao um movimento do corpo inteiro, que da vida ao quadro.
+// plugue escuro na ponta. As duas formas alternam de uma pose para outra.
 const CABO_A = ['....g', 'Gggg.'];  // em y=20
 const CABO_B = ['.gggg', 'G....'];  // em y=20
 
-// "z" do sono, 3x3, em creme para aparecer sobre o fundo escuro do tema.
-const ZZZ = ['hhh', '.h.', 'hhh'];
+// "z" do sono, 4x4 com a diagonal de verdade. A versao anterior era 3x3
+// ('hhh' / '.h.' / 'hhh'): com a haste no centro e sem espaco para a diagonal,
+// aquilo desenhava um "i" maiusculo, nao um "z".
+const ZZZ = [
+  'hhhh',
+  '..h.',
+  '.h..',
+  'hhhh',
+];
+
+// "!" do chamado e brilho da comemoracao.
+const EXCLAMA = ['aa', 'aa', '..', 'aa'];
+const BRILHO = ['.a.', 'aaa', '.a.'];
+
+// ---------------------------------------------------------------------------
+// Cena de TRABALHANDO: janela de codigo em cima, cabeca do boneco no meio,
+// teclado embaixo. E outra composicao, nao o boneco em pe -- por isso nao usa
+// CORPO. Da referencia `clawd-typing`: a janela vai ganhando linhas de codigo
+// enquanto as maos alternam no teclado.
+// ---------------------------------------------------------------------------
+
+const JAN_VAZIA = linha('....WWWWWWWWWWWWWWWWWWWW....');
+const JAN_TITULO = linha('....wrwawvwwwwwwwwwwwwww....');
+// As quatro linhas de codigo, com recuos diferentes para parecer codigo mesmo.
+const COD_1 = linha('....WWvvvvvvvvvWWWWWWWWW....');
+const COD_2 = linha('....WWWWvvvvvvvvvWWWWWWW....');
+const COD_3 = linha('....WWWWbbbbbbWWWWWWWWWW....');
+const COD_4 = linha('....WWyyyyWWWWWWWWWWWWWW....');
+
+// Cabeca: as mesmas 18 colunas do corpo em pe, so que curta -- o resto do
+// tronco fica escondido atras do teclado.
+const CENA_BASE = {
+   0: JAN_TITULO,
+   1: JAN_VAZIA,
+   2: JAN_VAZIA,
+   3: JAN_VAZIA,
+   4: JAN_VAZIA,
+   5: JAN_VAZIA,
+   6: JAN_VAZIA,
+   7: JAN_VAZIA,
+   8: JAN_VAZIA,
+   9: JAN_VAZIA,
+  10: LISA,
+  11: LISA,
+  12: OLHOS,
+  13: OLHOS,
+  14: LISA,
+  15: LISA,
+  16: BASE,
+  17: linha('..KKKKKKKKKKKKKKKKKKKKKKKK..'),
+  18: linha('..kKkKkKkKkKkKkKkKkKkKkKkK..'),
+  19: linha('..KkKkKkKkKkKkKkKkKkKkKkKk..'),
+  20: linha('..KkkkkkkkkkkkkkkkkkkkkkkK..'),
+  21: linha('......ooo.........ooo.......'),
+};
+
+// Braco de digitar: desce do lado da cabeca ate o teclado. Mais estreito que o
+// braco do boneco em pe, porque aqui ele e um antebraco, nao um toco lateral.
+const BRACO_TECLA = ['ooo', 'ooo', 'mmm'];
+const X_TECLA_ESQ = 2;
+const X_TECLA_DIR = 23;
 
 // ---------------------------------------------------------------------------
 // Composicao
@@ -154,9 +210,9 @@ function telaVazia() {
 // Sobrepoe `arte` (array de strings) em (x, y). '.' na arte nao apaga o que ja
 // esta embaixo, entao um braco encosta no corpo sem recortar buraco nele.
 function por(tela, arte, x, y) {
-  arte.forEach((linha, dy) => {
-    for (let dx = 0; dx < linha.length; dx++) {
-      const c = linha[dx];
+  arte.forEach((l, dy) => {
+    for (let dx = 0; dx < l.length; dx++) {
+      const c = l[dx];
       if (c === '.') continue;
       const cy = y + dy, cx = x + dx;
       if (cy < 0 || cy >= GRADE_A || cx < 0 || cx >= GRADE_L) {
@@ -167,73 +223,132 @@ function por(tela, arte, x, y) {
   });
 }
 
-// Aplica as linhas do corpo, com trocas por linha (os olhos).
-function corpo(tela, trocas = {}) {
-  for (const [k, linha] of Object.entries(CORPO)) {
-    por(tela, [trocas[k] !== undefined ? trocas[k] : linha], 0, Number(k));
+// Aplica um mapa de linhas (CORPO ou CENA_BASE), com trocas por linha.
+function fundo(tela, mapa, trocas = {}) {
+  for (const [k, l] of Object.entries(mapa)) {
+    por(tela, [trocas[k] !== undefined ? trocas[k] : l], 0, Number(k));
   }
 }
 
 // ---------------------------------------------------------------------------
-// Os oito quadros: quatro estados, duas fases cada. O firmware alterna entre
-// as duas fases de um mesmo estado no ritmo de hb::pulsoDoEstado, do mesmo
-// jeito que a tela do Hermes ja cicla os oito quadros do cavaleiro.
+// As poses, agrupadas por estado. A ORDEM importa: o firmware indexa os
+// quadros pelo offset do grupo, e a checagem em screen_claude.cpp garante que
+// a soma dos grupos bate com clawd::kNumFrames.
 // ---------------------------------------------------------------------------
 
-// Monta um quadro: corpo, olhos, os dois bracos nas suas alturas, e o cabo.
-function quadro({ olhos, yEsq, yDir, cabo, passo = null, dormindo = false }) {
+// --- TRABALHANDO: digitando, com a janela de codigo se preenchendo ---------
+
+function cenaDigitando(nLinhas, maoEsqBaixa) {
   const t = telaVazia();
   const trocas = {};
-  if (olhos === 'largos') { trocas[6] = OLHOS_LARGOS; trocas[7] = OLHOS_LARGOS; }
-  // Olho fechado: uma unica linha escura no lugar das duas do olho aberto.
-  if (olhos === 'fechados') { trocas[6] = LISA; }
-  // So a caminhada levanta os pes; acenando, comemorando e dormindo ele fica
-  // plantado, e mexer as pernas ali leria como marchar sem sair do lugar.
-  if (passo !== null) Object.assign(trocas, PERNAS_PASSO[passo]);
-  corpo(t, trocas);
-  por(t, BRACO, X_BRACO_ESQ, yEsq);
-  por(t, BRACO, X_BRACO_DIR, yDir);
-  por(t, cabo, 0, 20);
-  if (dormindo) { por(t, ZZZ, 24, 0); por(t, ZZZ, 19, 1); }
+  if (nLinhas >= 1) trocas[2] = COD_1;
+  if (nLinhas >= 2) trocas[4] = COD_2;
+  if (nLinhas >= 3) trocas[6] = COD_3;
+  if (nLinhas >= 4) trocas[8] = COD_4;
+  fundo(t, CENA_BASE, trocas);
+  // As maos alternam uma linha entre si: uma no ar enquanto a outra bate.
+  por(t, BRACO_TECLA, X_TECLA_ESQ, maoEsqBaixa ? 15 : 14);
+  por(t, BRACO_TECLA, X_TECLA_DIR, maoEsqBaixa ? 14 : 15);
+  // Tecla acesa: anda pelo teclado conforme a pose, para o olho perceber que
+  // ele esta batendo em teclas diferentes e nao segurando uma so.
+  por(t, ['l'], 4 + (nLinhas * 5) % 20, maoEsqBaixa ? 18 : 19);
   return t;
 }
 
-// TRABALHANDO: bracos balancando em contrafase -- a caminhada da referencia.
-const trabalhando0 = () =>
-  quadro({ yEsq: Y_MEIO_ALTO, yDir: Y_MEIO_BAIXO, cabo: CABO_A, passo: 0 });
-const trabalhando1 = () =>
-  quadro({ yEsq: Y_MEIO_BAIXO, yDir: Y_MEIO_ALTO, cabo: CABO_B, passo: 1 });
+// --- PRECISA DE VOCE: olhos arregalados, um braco acenando -----------------
 
-// PRECISA DE VOCE: olhos arregalados e o braco direito erguido, acenando -- o
-// balanco fica so nele, entre duas alturas altas.
-const acenando0 = () =>
-  quadro({ olhos: 'largos', yEsq: Y_BAIXO, yDir: Y_ALTO, cabo: CABO_A });
-const acenando1 = () =>
-  quadro({ olhos: 'largos', yEsq: Y_BAIXO, yDir: Y_ALTO_2, cabo: CABO_B });
+function poseAcenando(yDir, comExclama, piscando) {
+  const t = telaVazia();
+  const olhos = piscando ? OLHOS : OLHOS_LARGOS;
+  fundo(t, CORPO, { 6: olhos, 7: olhos });
+  por(t, BRACO, X_BRACO_ESQ, Y_BAIXO);
+  por(t, BRACO, X_BRACO_DIR, yDir);
+  por(t, CABO_A, 0, 20);
+  if (comExclama) por(t, EXCLAMA, 13, 0);
+  return t;
+}
 
-// TERMINOU: os dois bracos erguidos, quicando juntos entre as duas alturas.
-const pronto0 = () => quadro({ yEsq: Y_ALTO, yDir: Y_ALTO, cabo: CABO_A });
-const pronto1 = () => quadro({ yEsq: Y_ALTO_2, yDir: Y_ALTO_2, cabo: CABO_B });
+// --- TERMINOU: os dois bracos erguidos -------------------------------------
 
-// LIVRE: olhos fechados, bracos caidos, e so o cabo se mexendo -- e assim que
-// o boneco fica no estado vazio da referencia: parado, mas nao morto.
-const dormindo0 = () =>
-  quadro({ olhos: 'fechados', yEsq: Y_BAIXO, yDir: Y_BAIXO, cabo: CABO_A, dormindo: true });
-const dormindo1 = () =>
-  quadro({ olhos: 'fechados', yEsq: Y_BAIXO, yDir: Y_BAIXO, cabo: CABO_B, dormindo: true });
+function posePronto(y, comBrilho) {
+  const t = telaVazia();
+  fundo(t, CORPO);
+  por(t, BRACO, X_BRACO_ESQ, y);
+  por(t, BRACO, X_BRACO_DIR, y);
+  por(t, CABO_A, 0, 20);
+  if (comBrilho) { por(t, BRILHO, 12, 0); }
+  return t;
+}
 
-// A ORDEM IMPORTA: o firmware indexa por estado * 2 + fase, com o estado vindo
-// de ui::poseDoEstado (0 trabalhando, 1 acenando, 2 pronto, 3 livre).
-const POSES = [
-  ['clawd-trabalhando-0.png', trabalhando0],
-  ['clawd-trabalhando-1.png', trabalhando1],
-  ['clawd-acenando-0.png', acenando0],
-  ['clawd-acenando-1.png', acenando1],
-  ['clawd-pronto-0.png', pronto0],
-  ['clawd-pronto-1.png', pronto1],
-  ['clawd-dormindo-0.png', dormindo0],
-  ['clawd-dormindo-1.png', dormindo1],
+// --- LIVRE: cochilando, so o cabo se mexendo -------------------------------
+
+function poseDormindo(cabo, comZ, espiando) {
+  const t = telaVazia();
+  // Olho fechado: uma unica linha escura no lugar das duas do olho aberto.
+  const trocas = espiando ? {} : { 6: LISA };
+  fundo(t, CORPO, trocas);
+  por(t, BRACO, X_BRACO_ESQ, Y_BAIXO);
+  por(t, BRACO, X_BRACO_DIR, Y_BAIXO);
+  por(t, cabo, 0, 20);
+  if (comZ) { por(t, ZZZ, 23, 0); }
+  return t;
+}
+
+// Grupos na ordem em que o firmware espera: trabalhando, acenando, pronto,
+// livre. `seq` e a sequencia de batidas (indices RELATIVOS ao grupo) e `ms` o
+// tempo de cada batida.
+const GRUPOS = [
+  {
+    nome: 'trabalhando',
+    ms: 200,
+    poses: [
+      ['clawd-trab-0.png', () => cenaDigitando(1, true)],
+      ['clawd-trab-1.png', () => cenaDigitando(2, false)],
+      ['clawd-trab-2.png', () => cenaDigitando(3, true)],
+      ['clawd-trab-3.png', () => cenaDigitando(4, false)],
+      ['clawd-trab-4.png', () => cenaDigitando(4, true)],
+    ],
+    // Escreve as quatro linhas, depois fica batendo com a janela cheia antes
+    // de recomecar -- e o compasso da referencia, nao um loop uniforme.
+    seq: [0, 0, 1, 1, 2, 2, 3, 3, 4, 3, 4, 3, 4, 4],
+  },
+  {
+    nome: 'acenando',
+    ms: 200,
+    poses: [
+      ['clawd-acen-0.png', () => poseAcenando(Y_ALTO, false, false)],
+      ['clawd-acen-1.png', () => poseAcenando(Y_ALTO_2, false, false)],
+      ['clawd-acen-2.png', () => poseAcenando(Y_ALTO, true, false)],
+      ['clawd-acen-3.png', () => poseAcenando(Y_ALTO_2, false, true)],
+    ],
+    // Acena, acena, mostra o "!", acena, pisca. O "!" e a piscada sao raros de
+    // proposito: e a raridade que faz o loop nao parecer loop.
+    seq: [0, 1, 0, 1, 2, 2, 0, 1, 0, 1, 3, 0, 1, 2, 2],
+  },
+  {
+    nome: 'pronto',
+    ms: 200,
+    poses: [
+      ['clawd-pron-0.png', () => posePronto(Y_ALTO, false)],
+      ['clawd-pron-1.png', () => posePronto(Y_ALTO_2, false)],
+      ['clawd-pron-2.png', () => posePronto(Y_ALTO, true)],
+    ],
+    seq: [0, 1, 0, 1, 2, 2, 0, 1, 0, 0],
+  },
+  {
+    nome: 'livre',
+    ms: 400,
+    poses: [
+      ['clawd-livr-0.png', () => poseDormindo(CABO_A, true, false)],
+      ['clawd-livr-1.png', () => poseDormindo(CABO_B, true, false)],
+      ['clawd-livr-2.png', () => poseDormindo(CABO_A, false, true)],
+    ],
+    // Cochila devagar; de vez em quando abre o olho e volta a dormir.
+    seq: [0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 2, 0, 0, 1, 1, 1],
+  },
 ];
+
+const POSES = GRUPOS.flatMap((g) => g.poses);
 
 // ---------------------------------------------------------------------------
 // Rasterizacao e PNG
@@ -321,9 +436,20 @@ if (require.main === module) {
     const tela = fn();
     valida(arquivo, tela);
     const { L, A, px } = rasteriza(tela);
-    const bytes = gravaPNG(path.join(destino, arquivo), L, A, px);
-    console.error(`${arquivo}: ${L}x${A} RGBA8, ${bytes} bytes`);
+    gravaPNG(path.join(destino, arquivo), L, A, px);
   }
+
+  // Tabela para copiar em screen_claude.cpp. Emitida daqui porque os offsets
+  // sao consequencia da ordem dos grupos: escrever os dois lados na mao e
+  // como eles saem de sincronia.
+  console.error(`// gerado por tools/make_clawd.js -- ${POSES.length} quadros`);
+  let base = 0;
+  for (const g of GRUPOS) {
+    console.error(`static const uint8_t kSeq_${g.nome}[] = {${g.seq.join(', ')}};`);
+    console.error(`//   base ${base}, ${g.poses.length} poses, ${g.ms} ms por batida`);
+    base += g.poses.length;
+  }
+  console.error(`// total de quadros: ${base}`);
 }
 
-module.exports = { POSES, PALETA, GRADE_L, GRADE_A, ESCALA, telaVazia, valida };
+module.exports = { POSES, GRUPOS, PALETA, GRADE_L, GRADE_A, ESCALA, telaVazia, valida };

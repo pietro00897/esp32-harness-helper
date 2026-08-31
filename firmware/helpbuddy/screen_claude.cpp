@@ -39,22 +39,56 @@ int poseDoEstado(hb::State s) {
   }
 }
 
-// Periodo da animacao do mascote quando o estado nao tem pulso proprio.
-static const uint16_t kPeriodoOcioso = 2400;
+// Animacao por sequencia de batidas, nao por alternancia de dois quadros.
+// Cada estado tem N poses e uma sequencia que as toca com holds e poses raras
+// - uma piscada, um "!", um olho que abre. Alternar duas poses meio a meio le
+// como mecanico; e a irregularidade da sequencia que faz o loop nao parecer
+// loop. Padrao tirado do claude-desktop-buddy da Anthropic (MIT).
+//
+// ESTE BLOCO E GERADO: rodar `node tools/make_clawd.js` imprime os offsets e
+// as sequencias. Nao editar na mao - os offsets sao consequencia da ordem dos
+// grupos no script, e manter os dois lados a mao e como eles saem de sincronia.
+//
+// gerado por tools/make_clawd.js -- 15 quadros
+static const uint8_t kSeq_trabalhando[] = {0, 0, 1, 1, 2, 2, 3, 3, 4, 3, 4, 3, 4, 4};
+static const uint8_t kSeq_acenando[]    = {0, 1, 0, 1, 2, 2, 0, 1, 0, 1, 3, 0, 1, 2, 2};
+static const uint8_t kSeq_pronto[]      = {0, 1, 0, 1, 2, 2, 0, 1, 0, 0};
+static const uint8_t kSeq_livre[]       = {0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 2, 0, 0, 1, 1, 1};
+
+struct Animacao {
+  uint8_t base;         // primeiro quadro do grupo em clawd::kFrames
+  uint8_t nPoses;
+  const uint8_t* seq;   // indices RELATIVOS a base
+  uint8_t nSeq;
+  uint16_t ms;          // duracao de uma batida
+};
+
+// Indexada por poseDoEstado. As batidas sao multiplos de 100 ms de proposito:
+// o loop roda a HB_FPS_ANIMACAO (10 fps), e uma batida que nao seja multiplo
+// do periodo do loop e amostrada de forma desigual - umas aparecem uma vez,
+// outras duas, e o compasso da sequencia se perde.
+static constexpr Animacao kAnimacoes[4] = {
+    {0,  5, kSeq_trabalhando, (uint8_t)sizeof(kSeq_trabalhando), 200},
+    {5,  4, kSeq_acenando,    (uint8_t)sizeof(kSeq_acenando),    200},
+    {9,  3, kSeq_pronto,      (uint8_t)sizeof(kSeq_pronto),      200},
+    {12, 3, kSeq_livre,       (uint8_t)sizeof(kSeq_livre),       400},
+};
+
+// Se a arte ganhar ou perder um quadro sem a tabela acompanhar, o indice sai
+// do array de quadros e o firmware le memoria alheia - um bug que so
+// apareceria como lixo na tela, e so as vezes. Trava aqui, na compilacao.
+static_assert(kAnimacoes[3].base + kAnimacoes[3].nPoses == clawd::kNumFrames,
+              "tabela de animacao fora de sincronia com assets_clawd.h: "
+              "rode `node tools/make_clawd.js` e copie o bloco gerado");
 
 int quadroDoEstado(hb::State s, uint32_t ms) {
-  const int base = poseDoEstado(s) * 2;
-  uint16_t periodo = hb::pulsoDoEstado(s);
-  if (periodo == 0) {
-    // LIVRE nao pulsa no tema (o rotulo nao pisca), mas o mascote continua
-    // se mexendo devagar: e o cabo balancando do estado vazio da referencia,
-    // "parado, mas nao morto". Ja o DESCONECTADO fica congelado de proposito
-    // - "sem conexao" tem que parecer morto, e como os dois compartilham a
-    // mesma pose, o movimento e a unica coisa que os distingue no mascote.
-    if (s != hb::State::IDLE) return base;
-    periodo = kPeriodoOcioso;
-  }
-  return base + (int)((ms % periodo) >= (uint32_t)(periodo / 2));
+  const Animacao& a = kAnimacoes[poseDoEstado(s)];
+  // DESCONECTADO congela de proposito. Ele compartilha as poses de LIVRE (as
+  // duas caem no mesmo indice em poseDoEstado), entao o movimento e a unica
+  // coisa que separa "livre" de "sem conexao" no mascote - e "sem conexao"
+  // tem que parecer morto.
+  if (s == hb::State::DISCONNECTED) return a.base;
+  return a.base + a.seq[(ms / a.ms) % a.nSeq];
 }
 
 // Faixa do titulo: nome do agente a esquerda, modelo a direita. O modelo saiu
