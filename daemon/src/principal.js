@@ -1,0 +1,114 @@
+'use strict';
+const os = require('node:os');
+const path = require('node:path');
+
+const { agregar } = require('./estado.js');
+const { Claude } = require('./claude.js');
+const hermes = require('./hermes.js');
+const { lerToken, coletar, TokenExpirado } = require('./uso.js');
+const { montar } = require('./protocolo.js');
+const servidorMod = require('./servidor.js');
+
+const PORTA = 8787;
+const HEARTBEAT_MS = 10 * 1000;        // o firmware desiste aos 30 s
+const COLETA_USO_MS = 5 * 60 * 1000;   // gasta cota para medir cota: 288/dia
+const POLL_HERMES_MS = 2 * 1000;
+
+const CAMINHO_TOKEN = path.join(os.homedir(), '.claude', '.credentials.json');
+const CAMINHO_HERMES = process.env.HB_HERMES_DB ||
+  path.join(os.homedir(), 'AppData', 'Local', 'hermes', 'hermes-agent', 'state.db');
+
+const agora = () => Math.floor(Date.now() / 1000);
+
+const claude = new Claude();
+let sessoesHermes = [];
+let uso = null;
+let tokenMorto = false;
+
+function estadoAtual() {
+  const t = agora();
+  return montar({
+    claude: agregar(claude.sessoes(), t),
+    hermes: agregar(sessoesHermes, t),
+    uso,
+    agora: t,
+  });
+}
+
+const servidor = servidorMod.criar({
+  aoEvento: (evento) => {
+    claude.aplicar(evento, agora());
+    publicar();
+  },
+  estadoAtual,
+});
+
+// Publica so quando o objeto muda de verdade, mais o heartbeat. Sem isto, cada
+// PostToolUse de uma sessao parada geraria um envio identico ao anterior.
+let ultimaChave = '';
+let ultimoEnvio = 0;
+function publicar(forcar = false) {
+  const obj = estadoAtual();
+  // Compara SO obj.agents, nao o objeto inteiro: `t` muda a cada segundo, e
+  // incluindo-o a comparacao seria sempre falsa -- o deduplicador nao
+  // economizaria envio nenhum. O `t` existe para o firmware saber a hora, nao
+  // para dizer se o estado mudou.
+  const chave = JSON.stringify(obj.agents);
+  const t = Date.now();
+  if (!forcar && chave === ultimaChave && t - ultimoEnvio < HEARTBEAT_MS) return;
+  ultimaChave = chave;
+  ultimoEnvio = t;
+  servidor.difundir(obj);
+}
+
+async function coletarUso() {
+  if (tokenMorto) return;
+  const token = lerToken(CAMINHO_TOKEN);
+  if (!token) return;
+  try {
+    const novo = await coletar({ token, buscar: fetch, agora: agora() });
+    // Coleta falha (rede fora, 500) devolve null: mantemos o ultimo valor
+    // conhecido e deixamos o firmware esmaece-lo pela idade. Apagar a barra a
+    // cada soluco de rede seria pior que mostrar dado de 6 minutos atras.
+    if (novo) { uso = novo; publicar(); }
+  } catch (e) {
+    if (e instanceof TokenExpirado) {
+      // O daemon nao renova: quem renova e o Claude Code. Paramos de tentar
+      // ate o proximo restart, senao ficariamos batendo num 401 a cada 5 min.
+      tokenMorto = true;
+      console.error('[uso] token expirado; abra o Claude Code para renovar');
+    }
+  }
+}
+
+function lerHermes() {
+  const db = hermes.abrir(CAMINHO_HERMES);
+  if (!db) { sessoesHermes = []; return; }
+  try {
+    sessoesHermes = hermes.sessoesDoBanco(db, agora());
+  } catch (e) {
+    // Banco ilegivel: cartao do Hermes mostra "sem dados", tela do Claude
+    // intocada. Uma fonte quebrada nao pode derrubar a outra.
+    sessoesHermes = [];
+  } finally {
+    try { db.close(); } catch (e) {}
+  }
+  publicar();
+}
+
+servidor.escutar(PORTA);
+console.error(`[daemon] ouvindo em http://127.0.0.1:${PORTA} (ws em /ws)`);
+console.error(`[daemon] hermes: ${CAMINHO_HERMES}`);
+
+lerHermes();
+coletarUso();
+setInterval(lerHermes, POLL_HERMES_MS);
+setInterval(coletarUso, COLETA_USO_MS);
+// O heartbeat tambem re-publica quando so o tempo passou: o decaimento de
+// TERMINOU para LIVRE nao gera evento nenhum, e sem isto a tela ficaria em
+// TERMINOU ate o proximo hook.
+setInterval(() => publicar(true), HEARTBEAT_MS);
+
+for (const sinal of ['SIGINT', 'SIGTERM']) {
+  process.on(sinal, () => { servidor.fechar(); process.exit(0); });
+}
