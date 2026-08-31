@@ -1,7 +1,5 @@
 #include "ui.h"
 
-#include <math.h>
-
 #include "assets_clawd.h"
 #include "config.h"
 #include "format.h"
@@ -31,8 +29,7 @@ void desenharSprite(TFT_eSPI& tft, const uint16_t* px, const uint8_t* mascara,
   tft.setSwapBytes(false);
 }
 
-// Indice do sprite do Clawd conforme o estado. Declarado em ui.h: tambem
-// usado por screen_both.cpp para a tela dupla mostrar a mesma pose.
+// Indice do estado do mascote. Declarado em ui.h.
 int poseDoEstado(hb::State s) {
   switch (s) {
     case hb::State::WORKING:   return 0;
@@ -40,6 +37,24 @@ int poseDoEstado(hb::State s) {
     case hb::State::DONE:      return 2;
     default:                   return 3;
   }
+}
+
+// Periodo da animacao do mascote quando o estado nao tem pulso proprio.
+static const uint16_t kPeriodoOcioso = 2400;
+
+int quadroDoEstado(hb::State s, uint32_t ms) {
+  const int base = poseDoEstado(s) * 2;
+  uint16_t periodo = hb::pulsoDoEstado(s);
+  if (periodo == 0) {
+    // LIVRE nao pulsa no tema (o rotulo nao pisca), mas o mascote continua
+    // se mexendo devagar: e o cabo balancando do estado vazio da referencia,
+    // "parado, mas nao morto". Ja o DESCONECTADO fica congelado de proposito
+    // - "sem conexao" tem que parecer morto, e como os dois compartilham a
+    // mesma pose, o movimento e a unica coisa que os distingue no mascote.
+    if (s != hb::State::IDLE) return base;
+    periodo = kPeriodoOcioso;
+  }
+  return base + (int)((ms % periodo) >= (uint32_t)(periodo / 2));
 }
 
 // Faixa do titulo: nome do agente a esquerda, modelo a direita. O modelo saiu
@@ -71,41 +86,17 @@ void desenharClaude(TFT_eSPI& tft, const hb::AppState& s,
   }
   faixaTitulo(tft, t, a.model);
 
-  // Mascote: oscila em senoide enquanto o estado tem pulso. Amplitude maxima
-  // em pixels - usada tanto no calculo do deslocamento quanto para saber a
-  // faixa constante de linhas que precisa ser repintada a cada frame (ver
-  // comentario abaixo). Se a amplitude ou a altura do sprite mudarem, a
-  // faixa se ajusta sozinha porque e calculada a partir destas mesmas
-  // constantes.
-  const int kAmplitudeMascote = 2;
-  const uint16_t periodo = hb::pulsoDoEstado(a.state);
-  const int desloc = periodo
-      ? (int)(kAmplitudeMascote * sinf(6.2831f * (ms % periodo) / periodo))
-      : 0;
+  // Mascote: a animacao e a troca de quadro, com o sprite parado no lugar.
+  // A versao anterior oscilava o sprite inteiro em senoide, o que obrigava a
+  // apagar na mao a faixa que ele descobria ao subir ou descer; e nada disso
+  // existe na referencia, onde o corpo fica firme e so os bracos, as pernas e
+  // o cabo se mexem. Como sx e sy sao constantes e desenharSprite repinta o
+  // retangulo inteiro (usando o fundo onde a mascara diz que o pixel nao e
+  // visivel), nenhuma linha fica sem ser pintada e a faixa manual saiu.
+  const int quadro = quadroDoEstado(a.state, ms);
   const int sx = (HB_LARGURA - clawd::kLargura) / 2;
-  const int syBase = 40;
-  const int sy = syBase + desloc;
-
-  // desenharSprite so repinta as linhas [sy, sy+kAltura) do frame atual.
-  // Como sy oscila entre quadros, uma linha coberta num quadro pode ficar
-  // fora da caixa no proximo, e nunca seria apagada. A faixa
-  // [bandaTopo, bandaFundo) e constante entre quadros (nao depende de
-  // desloc), entao apagamos manualmente, a cada quadro, a parte dela que o
-  // sprite nao esta cobrindo agora. Resultado: toda linha da faixa e
-  // pintada em todo quadro, seja pelo sprite (com sua propria mascara) seja
-  // pelo fundo aqui.
-  const int bandaTopo = syBase - kAmplitudeMascote;
-  const int bandaFundo = syBase + kAmplitudeMascote + clawd::kAltura;
-  if (sy > bandaTopo) {
-    tft.fillRect(sx, bandaTopo, clawd::kLargura, sy - bandaTopo, t.fundo);
-  }
-  if (sy + clawd::kAltura < bandaFundo) {
-    tft.fillRect(sx, sy + clawd::kAltura, clawd::kLargura,
-                 bandaFundo - (sy + clawd::kAltura), t.fundo);
-  }
-  desenharSprite(tft, clawd::kFrames[poseDoEstado(a.state)],
-                 clawd::kMascaras[poseDoEstado(a.state)],
-                 clawd::kLargura, clawd::kAltura, sx, sy, t.fundo);
+  desenharSprite(tft, clawd::kFrames[quadro], clawd::kMascaras[quadro],
+                 clawd::kLargura, clawd::kAltura, sx, 40, t.fundo);
 
   // Verticais medidas, nao chutadas: fonte 4 = 26 px, fonte 2 = 16 px. Cada
   // linha abaixo declara a faixa que ocupa, e nenhuma encosta na seguinte -

@@ -17,11 +17,16 @@ void faixaTitulo(TFT_eSPI& tft, const hb::Tema& t, const std::string& modelo);
 void desenharSprite(TFT_eSPI& tft, const uint16_t* px, const uint8_t* mascara,
                     int w, int h, int x, int y, uint16_t fundo);
 
-// Indice do sprite do Clawd conforme o estado. Definido em screen_claude.cpp
-// e compartilhado com screen_both.cpp: a tela dupla precisa da mesma pose
-// que a tela individual do Claude, senao mostra o Clawd martelando
-// (frame 0, a pose de TRABALHANDO) ao lado de um rotulo LIVRE ou SEM CONEXAO.
+// Indice do ESTADO do mascote (0..3), nao do quadro. Definido em
+// screen_claude.cpp. Cada estado tem dois quadros de animacao no
+// assets_clawd.h, entao o quadro e estado*2 + fase - ver quadroDoEstado.
 int poseDoEstado(hb::State s);
+
+// Quadro do mascote (0..7): o estado mais a fase da animacao no instante
+// `ms`. Compartilhado com screen_both.cpp para que a tela dupla mostre o
+// mesmo quadro que a tela individual do Claude - antes o indice era fixo em
+// 0 ali, e um Claude LIVRE aparecia andando ao lado do rotulo errado.
+int quadroDoEstado(hb::State s, uint32_t ms);
 
 void desenharClaude(TFT_eSPI& tft, const hb::AppState& s,
                     uint32_t agoraEpoch, uint32_t ms, bool completo);

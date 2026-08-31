@@ -77,14 +77,13 @@ static void cartao(TFT_eSPI& tft, const hb::Tema& t, const hb::AgentState& a,
 
 void desenharAmbos(TFT_eSPI& tft, const hb::AppState& s,
                    uint32_t agoraEpoch, uint32_t ms, bool completo) {
-  (void)ms;
-  // Clawd precisa da mesma pose que a tela individual do Claude (ver
-  // poseDoEstado em ui.h/screen_claude.cpp) - antes o indice 0 era fixo,
-  // sempre a pose de TRABALHANDO (martelando), entao um Claude LIVRE ou
-  // SEM CONEXAO aparecia martelando ao lado do rotulo errado.
-  const int poseClaude = poseDoEstado(s.claude.state);
-  cartao(tft, hb::temaClaude(), s.claude, clawd::kFrames[poseClaude],
-         clawd::kMascaras[poseClaude], clawd::kLargura, clawd::kAltura, 0, 147,
+  // Mesmo quadro que a tela individual do Claude, animacao inclusive (ver
+  // quadroDoEstado em ui.h/screen_claude.cpp) - antes o indice era fixo em 0,
+  // sempre a pose de TRABALHANDO, entao um Claude LIVRE ou SEM CONEXAO
+  // aparecia andando ao lado do rotulo errado.
+  const int quadroClaude = quadroDoEstado(s.claude.state, ms);
+  cartao(tft, hb::temaClaude(), s.claude, clawd::kFrames[quadroClaude],
+         clawd::kMascaras[quadroClaude], clawd::kLargura, clawd::kAltura, 0, 147,
          agoraEpoch, completo);
   if (completo) tft.drawFastHLine(0, 147, HB_LARGURA, hb::temaHermes().acento);
   // Hermes nao tem poses por estado (so o ciclo de 8 frames de animacao, ver
