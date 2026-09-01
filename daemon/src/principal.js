@@ -94,29 +94,39 @@ function publicar(forcar = false) {
   servidor.difundir(obj);
 }
 
-// Duas fontes possiveis para a barra de uso, nesta ordem de preferencia:
+// O prefixo de um token OAuth do Claude ("sk-ant-oat01-...") e diferente do
+// de uma chave de API de verdade ("sk-ant-api03-..."). ANTHROPIC_API_KEY e o
+// nome de variavel mais familiar, entao e comum colar ali um token OAuth por
+// engano -- os dois "parecem" credencial da mesma forma. Detectar pelo
+// formato evita que essa confusao vire um 401 silencioso: um token OAuth
+// mandado como x-api-key nunca autentica.
+const PREFIXO_TOKEN_OAUTH = 'sk-ant-oat01-';
+
+// Tres fontes possiveis para a barra de uso, nesta ordem de preferencia:
 //
-//   1. ANTHROPIC_API_KEY (env var ou daemon/.env) -- chave de API pessoal.
-//      Mede um bucket de tokens por minuto que se repoe sozinho, NAO a janela
-//      de 5h da assinatura Pro/Max: sao dois sistemas de limite diferentes.
-//      Existe para contas onde o Claude Code nao guarda um token OAuth
-//      utilizavel em ~/.claude/.credentials.json (login gerenciado por SSO/
-//      organizacao, por exemplo) -- ali nao ha nada a ler, mas a chave de API
-//      e um jeito de ainda assim mostrar alguma barra de uso, com o
-//      entendimento de que ela mede outra coisa.
-//   2. O token OAuth da propria sessao do Claude Code, se a API key nao
-//      estiver configurada. Esse sim mede a janela de 5h de verdade.
+//   1. ANTHROPIC_API_KEY contendo um token OAuth (prefixo sk-ant-oat01-).
+//      Mede a janela de 5h de verdade, como o token lido do arquivo (fonte
+//      3) -- so que colado a mao em vez de lido do Claude Code.
+//   2. ANTHROPIC_API_KEY contendo uma chave de API de verdade. Mede um
+//      bucket de tokens por minuto que se repoe sozinho, NAO a janela de 5h
+//      da assinatura Pro/Max: sao dois sistemas de limite diferentes. Existe
+//      para contas onde o Claude Code nao guarda um token OAuth utilizavel
+//      em ~/.claude/.credentials.json (login gerenciado por SSO/organizacao,
+//      por exemplo).
+//   3. O token OAuth lido de ~/.claude/.credentials.json, se
+//      ANTHROPIC_API_KEY nao estiver configurada.
 //
-// As duas usam a mesma classe de erro (TokenExpirado): credencial invalida ou
-// expirada, seja ela qual for, para de tentar ate o proximo restart.
+// As tres usam a mesma classe de erro (TokenExpirado): credencial invalida
+// ou expirada, seja ela qual for, para de tentar ate o proximo restart.
 async function coletarUso() {
   if (pausado() || tokenMorto) return;
   try {
     let novo;
-    if (process.env.ANTHROPIC_API_KEY) {
-      novo = await coletarComApiKey({
-        apiKey: process.env.ANTHROPIC_API_KEY, buscar: fetch, agora: agora(),
-      });
+    const credencial = process.env.ANTHROPIC_API_KEY;
+    if (credencial && credencial.startsWith(PREFIXO_TOKEN_OAUTH)) {
+      novo = await coletar({ token: credencial, buscar: fetch, agora: agora() });
+    } else if (credencial) {
+      novo = await coletarComApiKey({ apiKey: credencial, buscar: fetch, agora: agora() });
     } else {
       const token = lerToken(CAMINHO_TOKEN);
       if (!token) return;

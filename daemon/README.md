@@ -26,6 +26,25 @@ npm start
 Sobe em `http://127.0.0.1:8787` — `POST /event` para os hooks, `/ws` para o
 ESP32.
 
+### Rodar escondido, com ícone na bandeja, sempre que o Windows iniciar
+
+```bash
+node iniciar-com-windows.js
+```
+
+Isso põe um atalho invisível (`.vbs`) na pasta Inicializar do Windows. A
+partir do próximo login — ou agora mesmo, sem esperar, com
+`wscript.exe "<caminho impresso pelo comando>"` — sobe `bandeja.ps1`: um
+ícone na bandeja do sistema que liga o daemon sem nenhuma janela aparente,
+com um menu de botão direito para pausar/retomar a coleta de uso, abrir o
+log ou encerrar. Se o daemon cair sozinho, o ícone percebe em até 30 s e
+sobe de novo.
+
+Os logs desse modo ficam em `daemon/daemon.out.log` e `daemon/daemon.err.log`
+(gitignorados) — é para lá que o menu "Abrir log" aponta.
+
+Para desfazer: `node iniciar-com-windows.js --remover`.
+
 ## Testar
 
 ```bash
@@ -61,12 +80,19 @@ pessoal. Contas geridas por SSO ou organização costumam não ter esse campo �
 nesse caso não existe token utilizável aqui, e a barra fica indisponível a
 menos que você configure a opção 2.
 
-**2. Chave de API pessoal**, se `ANTHROPIC_API_KEY` estiver definida (veja
-"Variáveis de ambiente" abaixo). **Isto mede outra coisa**: a chave de API é
-um sistema de cobrança e limite separado da assinatura — um bucket de tokens
-por minuto que se repõe sozinho, sem noção de "5 horas" nem de "semana". Use
-esta opção só se a opção 1 genuinamente não funcionar na sua conta; ela é um
-substituto aproximado, não o mesmo dado.
+**2. `ANTHROPIC_API_KEY`**, se estiver definida (veja "Variáveis de ambiente"
+abaixo) — mas repare que o daemon decide o que ela **é** pelo próprio
+formato, não pelo nome da variável:
+
+- Colar ali um **token OAuth** (começa com `sk-ant-oat01-` — é o mesmo tipo
+  de credencial da opção 1, só que copiado à mão em vez de lido do arquivo)
+  usa o caminho OAuth e mede a janela de 5h de verdade. É a saída para contas
+  onde `~/.claude/.credentials.json` não tem o campo esperado (SSO,
+  organização), mas você tem um token OAuth de outra forma.
+- Colar uma **chave de API de verdade** (`sk-ant-api03-...`) usa o caminho de
+  chave de API, que **mede outra coisa**: um bucket de tokens por minuto que
+  se repõe sozinho, sem noção de "5 horas" nem de "semana" — um substituto
+  aproximado, não o mesmo dado.
 
 Com qualquer uma das duas: nunca cole a credencial aqui no código nem no
 chat com o assistente. Defina como variável de ambiente na hora de subir o
