@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { lerToken, coletar, TokenExpirado } = require('../src/uso.js');
+const { lerToken, coletar, coletarComApiKey, TokenExpirado } = require('../src/uso.js');
 
 function respostaCom(cabecalhos, status = 200) {
   // Case-insensitive como o Headers real do fetch: um Map cru mascararia um
@@ -147,4 +147,81 @@ test('reset em texto RFC3339 e descartado em vez de virar o ano', async () => {
       'anthropic-ratelimit-unified-5h-utilization': '0.5',
       'anthropic-ratelimit-unified-5h-reset': '2026-08-31T12:00:00Z' }) });
   assert.equal(r.resets_at, undefined);
+});
+
+// --- coletarComApiKey: mesma API, autenticacao e cabecalhos diferentes -----
+// A chave de API mede outra coisa: um bucket de tokens por minuto que se
+// repoe sozinho, nao uma janela de 5h de assinatura. Os testes abaixo usam os
+// nomes de cabecalho documentados em platform.claude.com/docs/api/rate-limits
+// (limit/remaining/reset em RFC3339), nao os "unified-Nh" da OAuth.
+
+test('coletarComApiKey calcula o percentual a partir de limite e restante', async () => {
+  const r = await coletarComApiKey({
+    apiKey: 'k', agora: 5000,
+    buscar: respostaCom({
+      'anthropic-ratelimit-tokens-limit': '2000000',
+      'anthropic-ratelimit-tokens-remaining': '1500000',
+      'anthropic-ratelimit-tokens-reset': '2026-08-31T12:00:00Z',
+    }),
+  });
+  assert.equal(r.session_pct, 25, '(2000000-1500000)/2000000 = 25%');
+  assert.equal(r.collected_at, 5000);
+  assert.equal(r.week_pct, undefined, 'chave de API nao tem conceito de semana');
+});
+
+test('coletarComApiKey converte o reset RFC3339 para epoch em segundos', async () => {
+  const r = await coletarComApiKey({
+    apiKey: 'k', agora: 1,
+    buscar: respostaCom({
+      'anthropic-ratelimit-tokens-limit': '100',
+      'anthropic-ratelimit-tokens-remaining': '50',
+      'anthropic-ratelimit-tokens-reset': '2026-01-01T00:00:00Z',
+    }),
+  });
+  assert.equal(r.resets_at, Math.floor(Date.parse('2026-01-01T00:00:00Z') / 1000));
+});
+
+test('coletarComApiKey sem os cabecalhos de tokens devolve null', async () => {
+  const r = await coletarComApiKey({ apiKey: 'k', agora: 1, buscar: respostaCom({}) });
+  assert.equal(r, null);
+});
+
+test('coletarComApiKey lanca TokenExpirado em 401 (chave invalida)', async () => {
+  await assert.rejects(
+    () => coletarComApiKey({ apiKey: 'k', agora: 1, buscar: respostaCom({}, 401) }),
+    TokenExpirado);
+});
+
+test('coletarComApiKey manda x-api-key, nao Authorization Bearer', async () => {
+  let visto = null;
+  await coletarComApiKey({
+    apiKey: 'minha-chave', agora: 1,
+    buscar: async (url, opts) => { visto = opts; return respostaCom({})(); },
+  });
+  assert.equal(visto.headers['x-api-key'], 'minha-chave');
+  assert.equal(visto.headers.Authorization, undefined);
+  assert.equal(visto.headers['anthropic-beta'], undefined,
+    'o beta oauth e so para o token da sessao do Claude Code, nao para chave de API');
+});
+
+test('coletarComApiKey trava o percentual em [0,100]', async () => {
+  const r = await coletarComApiKey({
+    apiKey: 'k', agora: 1,
+    buscar: respostaCom({
+      'anthropic-ratelimit-tokens-limit': '100',
+      'anthropic-ratelimit-tokens-remaining': '-500',   // dado absurdo
+    }),
+  });
+  assert.equal(r.session_pct, 100);
+});
+
+test('a chave de API nunca aparece na mensagem de erro do TokenExpirado', async () => {
+  const segredo = 'sk-ant-api03-SEGREDO-NAO-VAZAR';
+  try {
+    await coletarComApiKey({ apiKey: segredo, agora: 1, buscar: respostaCom({}, 401) });
+    assert.fail('devia ter lancado');
+  } catch (e) {
+    assert.ok(!String(e.message).includes(segredo));
+    assert.ok(!String(e.stack).includes(segredo));
+  }
 });

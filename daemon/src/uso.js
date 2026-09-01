@@ -93,4 +93,67 @@ async function coletar({ token, buscar, agora }) {
   };
 }
 
-module.exports = { lerToken, coletar, TokenExpirado, URL_API };
+// Igual a `pct`, mas a partir de limite+restante (o formato que os cabecalhos
+// de CHAVE DE API usam), nao de uma fracao 0..1 pronta (formato OAuth). Trava
+// em [0,100] pelo mesmo motivo de `pct`: o firmware le para dentro de um
+// uint8_t que trunca antes do proprio clamp dele.
+const pctDeRestante = (limite, restante) => {
+  const l = parseFloat(limite), r = parseFloat(restante);
+  if (!Number.isFinite(l) || l <= 0 || !Number.isFinite(r)) return undefined;
+  return Math.max(0, Math.min(100, Math.round(((l - r) / l) * 100)));
+};
+
+// O reset da chave de API vem em RFC3339 ("2026-08-31T12:00:00Z"), nao em
+// epoch numerico como o da OAuth -- formato diferente, header diferente.
+const epochDeIso = (v) => {
+  if (!v) return undefined;
+  const ms = Date.parse(v);
+  return Number.isFinite(ms) ? Math.round(ms / 1000) : undefined;
+};
+
+// Coleta por CHAVE DE API em vez de token OAuth da sessao do Claude Code.
+// Diferenca de fundo, nao so de cabecalho de autenticacao: a chave de API e
+// um sistema de cobrança e limite SEPARADO da assinatura Pro/Max. Os
+// cabecalhos aqui nao existem "janela de 5 horas" nenhuma -- sao limites de
+// token-bucket por minuto (requests/tokens por minuto), continuamente
+// repostos. Por isso nao ha campo equivalente a `week_pct`: o conceito de
+// "semana" simplesmente nao existe neste sistema de limite.
+//
+// Mostra o bucket de TOKENS (entrada+saida combinados), que e o mais
+// proximo de "quanto da minha capacidade eu useri" -- as requisicoes por
+// minuto medem outra coisa (frequencia de chamadas, nao volume).
+async function coletarComApiKey({ apiKey, buscar, agora }) {
+  let resp;
+  try {
+    resp = await buscar(URL_API, {
+      method: 'POST',
+      headers: {
+        'anthropic-version': '2023-06-01',
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+      },
+      body: JSON.stringify(CORPO),
+    });
+  } catch (e) {
+    return null;
+  }
+
+  if (resp.status === 401 || resp.status === 403) throw new TokenExpirado();
+  if (resp.status >= 400) return null;
+
+  const h = (n) => resp.headers.get(n);
+  const limite = h('anthropic-ratelimit-tokens-limit');
+  const restante = h('anthropic-ratelimit-tokens-remaining');
+  const sessionPct = pctDeRestante(limite, restante);
+  // Sem o par limite/restante nao ha percentual para mostrar -- omitir, nao
+  // zerar (ver o comentario de `pct` acima sobre por que zero e pior).
+  if (sessionPct === undefined) return null;
+
+  return {
+    session_pct: sessionPct,
+    resets_at: epochDeIso(h('anthropic-ratelimit-tokens-reset')),
+    collected_at: agora,
+  };
+}
+
+module.exports = { lerToken, coletar, coletarComApiKey, TokenExpirado, URL_API };

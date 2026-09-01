@@ -2,10 +2,16 @@
 const os = require('node:os');
 const path = require('node:path');
 
+const env = require('./env.js');
+// Carregado antes de tudo: e daqui que ANTHROPIC_API_KEY pode vir, se a
+// variavel de ambiente de verdade nao a tiver definido. daemon/.env e
+// gitignorado -- o padrao e o mesmo do firmware/helpbuddy/secrets.h.
+env.carregar(path.join(__dirname, '..', '.env'));
+
 const { agregar } = require('./estado.js');
 const { Claude } = require('./claude.js');
 const hermes = require('./hermes.js');
-const { lerToken, coletar, TokenExpirado } = require('./uso.js');
+const { lerToken, coletar, coletarComApiKey, TokenExpirado } = require('./uso.js');
 const { montar } = require('./protocolo.js');
 const servidorMod = require('./servidor.js');
 const pausa = require('./pausa.js');
@@ -88,22 +94,45 @@ function publicar(forcar = false) {
   servidor.difundir(obj);
 }
 
+// Duas fontes possiveis para a barra de uso, nesta ordem de preferencia:
+//
+//   1. ANTHROPIC_API_KEY (env var ou daemon/.env) -- chave de API pessoal.
+//      Mede um bucket de tokens por minuto que se repoe sozinho, NAO a janela
+//      de 5h da assinatura Pro/Max: sao dois sistemas de limite diferentes.
+//      Existe para contas onde o Claude Code nao guarda um token OAuth
+//      utilizavel em ~/.claude/.credentials.json (login gerenciado por SSO/
+//      organizacao, por exemplo) -- ali nao ha nada a ler, mas a chave de API
+//      e um jeito de ainda assim mostrar alguma barra de uso, com o
+//      entendimento de que ela mede outra coisa.
+//   2. O token OAuth da propria sessao do Claude Code, se a API key nao
+//      estiver configurada. Esse sim mede a janela de 5h de verdade.
+//
+// As duas usam a mesma classe de erro (TokenExpirado): credencial invalida ou
+// expirada, seja ela qual for, para de tentar ate o proximo restart.
 async function coletarUso() {
   if (pausado() || tokenMorto) return;
-  const token = lerToken(CAMINHO_TOKEN);
-  if (!token) return;
   try {
-    const novo = await coletar({ token, buscar: fetch, agora: agora() });
+    let novo;
+    if (process.env.ANTHROPIC_API_KEY) {
+      novo = await coletarComApiKey({
+        apiKey: process.env.ANTHROPIC_API_KEY, buscar: fetch, agora: agora(),
+      });
+    } else {
+      const token = lerToken(CAMINHO_TOKEN);
+      if (!token) return;
+      novo = await coletar({ token, buscar: fetch, agora: agora() });
+    }
     // Coleta falha (rede fora, 500) devolve null: mantemos o ultimo valor
     // conhecido e deixamos o firmware esmaece-lo pela idade. Apagar a barra a
     // cada soluco de rede seria pior que mostrar dado de 6 minutos atras.
     if (novo) { uso = novo; publicar(); }
   } catch (e) {
     if (e instanceof TokenExpirado) {
-      // O daemon nao renova: quem renova e o Claude Code. Paramos de tentar
-      // ate o proximo restart, senao ficariamos batendo num 401 a cada 5 min.
+      // Nem a API key nem o token OAuth sao renovados por aqui. Paramos de
+      // tentar ate o proximo restart, senao ficariamos batendo num 401 a
+      // cada 5 min.
       tokenMorto = true;
-      console.error('[uso] token expirado; abra o Claude Code para renovar');
+      console.error('[uso] credencial invalida ou expirada; renove-a e reinicie o daemon');
     }
   }
 }

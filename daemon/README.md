@@ -37,17 +37,41 @@ npm test
 | Fonte | Como | Para quê |
 |---|---|---|
 | Hooks do Claude | `POST /event` em localhost | estado, ferramenta, projeto |
-| `api.anthropic.com` | cabeçalhos de rate limit, a cada 5 min | barra de 5 h e de 7 dias |
+| `api.anthropic.com` | cabeçalhos de rate limit, a cada 5 min | barra de uso |
 | `state.db` do Hermes | polling de SQLite, a cada 2 s | estado do Hermes |
-
-O token OAuth é lido de `~/.claude/.credentials.json` em tempo de execução,
-usado no cabeçalho `Authorization` e descartado. Ele nunca é logado nem
-gravado. O daemon **não renova** o token — quem renova é o Claude Code; num
-401 ele para de publicar `usage` até você abrir o Claude Code de novo.
 
 A chamada à API gasta um pouquinho da sua cota para medir a sua cota: um
 request de 1 token a cada 5 minutos, 288 por dia. Não há como medir sem
 gastar — os cabeçalhos só vêm numa resposta de verdade.
+
+### De onde vem a credencial da barra de uso
+
+Duas fontes possíveis, nesta ordem de preferência:
+
+**1. Token OAuth da sua sessão do Claude Code (padrão).** Lido de
+`~/.claude/.credentials.json` em tempo de execução, usado no cabeçalho
+`Authorization` e descartado — nunca logado, nunca gravado. Mede a janela de
+**5 horas** de verdade, a mesma da sua assinatura Pro/Max. O daemon **não
+renova** esse token — quem renova é o Claude Code; num 401 ele para de
+publicar `usage` até você abrir o Claude Code de novo.
+
+Esse arquivo só tem o formato esperado (`accessToken` ou
+`claudeAiOauth.accessToken`) em contas logadas via `claude login`/`/login`
+pessoal. Contas geridas por SSO ou organização costumam não ter esse campo —
+nesse caso não existe token utilizável aqui, e a barra fica indisponível a
+menos que você configure a opção 2.
+
+**2. Chave de API pessoal**, se `ANTHROPIC_API_KEY` estiver definida (veja
+"Variáveis de ambiente" abaixo). **Isto mede outra coisa**: a chave de API é
+um sistema de cobrança e limite separado da assinatura — um bucket de tokens
+por minuto que se repõe sozinho, sem noção de "5 horas" nem de "semana". Use
+esta opção só se a opção 1 genuinamente não funcionar na sua conta; ela é um
+substituto aproximado, não o mesmo dado.
+
+Com qualquer uma das duas: nunca cole a credencial aqui no código nem no
+chat com o assistente. Defina como variável de ambiente na hora de subir o
+daemon, ou em `daemon/.env` (veja `.env.example` — o arquivo real é
+gitignorado, mesmo padrão do `firmware/helpbuddy/secrets.h`).
 
 **Não quer pagar esse custo?** Com o daemon já rodando:
 
@@ -64,6 +88,13 @@ assim.
 
 ## Variáveis de ambiente
 
+Podem vir de uma variável de ambiente de verdade (`VAR=valor npm start`) ou
+de `daemon/.env` (veja `.env.example`) — a variável de ambiente sempre vence
+se as duas estiverem definidas.
+
+- `ANTHROPIC_API_KEY` — chave de API pessoal, fonte alternativa da barra de
+  uso quando o token OAuth não está disponível. Ver "De onde vem a
+  credencial da barra de uso" acima antes de configurar.
 - `HB_HERMES_DB` — caminho do `state.db` do Hermes, se não estiver no padrão.
 - `HB_SEM_USO=1` — sobe o daemon já com a coleta de uso pausada (o mesmo
   botão de `npm run pausar-uso`, só que ligado desde o boot).
