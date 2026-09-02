@@ -28,17 +28,31 @@ void Router::ir(hb::Tela destino, int direcao) {
 }
 
 // Wipe direcional: uma barra da cor de acento da tela de destino varre a
-// tela. Custa ~31 ms, suficiente para a troca parecer intencional em vez de
-// um piscar.
+// tela. Passo fino (8px, 30 fatias) com um atraso pequeno entre elas: sem o
+// atraso o loop terminava em ~15ms, rapido demais pro olho perceber
+// movimento -- parecia um pisca, nao uma transicao. ~90ms no total e
+// perceptivel sem atrapalhar quem esta navegando rapido entre as 3 telas.
+//
+// direcao >= 0 e' SWIPE_ESQ (dedo andou pra esquerda, tela avanca): a barra
+// tem que varrer no MESMO sentido que o dedo -- da direita pra esquerda --
+// senao a transicao parece andar contra o gesto que a disparou. Por isso o
+// loop de direcao>=0 comeca em HB_LARGURA e desce, nao o contrario: antes
+// disto a barra visualmente ia na direcao errada (so ficou perceptivel
+// depois de desacelerar o wipe; a 15ms ninguem notava o sentido).
 void Router::wipe(hb::Tela destino, int direcao) {
   const uint16_t cor = acentoDaTela(destino);
-  const int passo = 16;
+  const int passo = 8;
+  const int atrasoMs = 3;
   if (direcao >= 0) {
-    for (int x = 0; x < HB_LARGURA; x += passo)
+    for (int x = HB_LARGURA - passo; x >= 0; x -= passo) {
       tft_.fillRect(x, 0, passo, HB_ALTURA, cor);
+      delay(atrasoMs);
+    }
   } else {
-    for (int x = HB_LARGURA - passo; x >= 0; x -= passo)
+    for (int x = 0; x < HB_LARGURA; x += passo) {
       tft_.fillRect(x, 0, passo, HB_ALTURA, cor);
+      delay(atrasoMs);
+    }
   }
 }
 
