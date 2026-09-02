@@ -1,17 +1,33 @@
 #include "ui.h"
 
-#include <math.h>
-
-#include "assets_clawd.h"
+#include "anim_acenando.h"
+#include "anim_andando.h"
+#include "anim_laptop.h"
+#include "anim_parado.h"
+#include "anim_pronto.h"
 #include "config.h"
 #include "format.h"
 #include "theme.h"
 
 namespace ui {
 
+// 4 px por celula: a caixa do palco (34 x 30) ocupa 136 x 120 px. Comeca em
+// y=28, logo abaixo da faixa do titulo, e termina em 148 - o rotulo de estado
+// comeca em 154.
+static const int kEscMascote = 4;
+static const int kTopoMascote = 28;
+
 void desenharSprite(TFT_eSPI& tft, const uint16_t* px, const uint8_t* mascara,
                     int w, int h, int x, int y, uint16_t fundo) {
   static uint16_t linha[HB_LARGURA];
+  // pushImage empurra os 16 bits crus para o barramento, e o ESP32 e
+  // little-endian enquanto o ILI9341 le RGB565 com o byte alto primeiro. Sem
+  // setSwapBytes(true) cada pixel chega com os bytes trocados: o fundo do
+  // Claude (0x18A2) virava roxo (0xA218), o do Hermes (0x0895) virava verde
+  // limao (0x9508), e a arte dos mascotes virava ruido colorido. Restaurado
+  // para false no fim porque drawString e as barras nao passam por aqui e
+  // dependem do estado padrao.
+  tft.setSwapBytes(true);
   for (int j = 0; j < h; j++) {
     for (int i = 0; i < w; i++) {
       const int idx = j * w + i;
@@ -20,17 +36,112 @@ void desenharSprite(TFT_eSPI& tft, const uint16_t* px, const uint8_t* mascara,
     }
     tft.pushImage(x, y + j, w, 1, linha);
   }
+  tft.setSwapBytes(false);
 }
 
-// Indice do sprite do Clawd conforme o estado. Declarado em ui.h: tambem
-// usado por screen_both.cpp para a tela dupla mostrar a mesma pose.
-int poseDoEstado(hb::State s) {
-  switch (s) {
-    case hb::State::WORKING:   return 0;
-    case hb::State::NEEDS_YOU: return 1;
-    case hb::State::DONE:      return 2;
-    default:                   return 3;
+void desenharAnim(TFT_eSPI& tft, const Anim& a, int quadro,
+                  int x, int y, int esc, uint16_t fundo) {
+  static uint16_t linha[HB_LARGURA];
+  const int larg = palco::kLarg * esc;
+  const uint8_t* q = a.celulas + (size_t)quadro * a.w * a.h;
+  const int dx = a.ox - palco::kCol0;   // deslocamento do recorte dentro da caixa
+  const int dy = a.oy - palco::kLin0;
+
+  tft.setSwapBytes(true);
+  for (int cl = 0; cl < palco::kAlt; cl++) {
+    // A linha so muda de celula a cada `esc` linhas de tela, entao ela e
+    // montada uma vez por linha de CELULA e empurrada `esc` vezes. Montar por
+    // linha de tela faria 4x mais busca de paleta sem mudar um pixel.
+    const int cy = cl - dy;
+    int p = 0;
+    for (int cc = 0; cc < palco::kLarg; cc++) {
+      const int cx = cc - dx;
+      uint16_t cor = fundo;
+      if (cy >= 0 && cy < a.h && cx >= 0 && cx < a.w) {
+        const uint8_t idx = q[cy * a.w + cx];
+        if (idx) cor = a.paleta[idx];
+      }
+      for (int k = 0; k < esc; k++) linha[p++] = cor;
+    }
+    for (int k = 0; k < esc; k++) {
+      tft.pushImage(x, y + cl * esc + k, larg, 1, linha);
+    }
   }
+  tft.setSwapBytes(false);
+}
+
+// As cinco animacoes oficiais, uma por estado. LIVRE anda de lado e
+// DESCONECTADO fica parado: sao sprites diferentes agora, entao os dois nao
+// dependem mais so da palavra e da cor para se distinguirem.
+static const Anim kAnimLaptop   = {clawd_laptop::kLargura, clawd_laptop::kAltura,
+                                   clawd_laptop::kOrigemX, clawd_laptop::kOrigemY,
+                                   clawd_laptop::kNumQuadros, clawd_laptop::kMsPorQuadro,
+                                   clawd_laptop::kPaleta, clawd_laptop::kCelulas};
+static const Anim kAnimAcenando = {clawd_acenando::kLargura, clawd_acenando::kAltura,
+                                   clawd_acenando::kOrigemX, clawd_acenando::kOrigemY,
+                                   clawd_acenando::kNumQuadros, clawd_acenando::kMsPorQuadro,
+                                   clawd_acenando::kPaleta, clawd_acenando::kCelulas};
+static const Anim kAnimPronto   = {clawd_pronto::kLargura, clawd_pronto::kAltura,
+                                   clawd_pronto::kOrigemX, clawd_pronto::kOrigemY,
+                                   clawd_pronto::kNumQuadros, clawd_pronto::kMsPorQuadro,
+                                   clawd_pronto::kPaleta, clawd_pronto::kCelulas};
+static const Anim kAnimAndando  = {clawd_andando::kLargura, clawd_andando::kAltura,
+                                   clawd_andando::kOrigemX, clawd_andando::kOrigemY,
+                                   clawd_andando::kNumQuadros, clawd_andando::kMsPorQuadro,
+                                   clawd_andando::kPaleta, clawd_andando::kCelulas};
+static const Anim kAnimParado   = {clawd_parado::kLargura, clawd_parado::kAltura,
+                                   clawd_parado::kOrigemX, clawd_parado::kOrigemY,
+                                   clawd_parado::kNumQuadros, clawd_parado::kMsPorQuadro,
+                                   clawd_parado::kPaleta, clawd_parado::kCelulas};
+
+// A caixa do palco em ui.h tem que cobrir todo recorte, senao desenharAnim
+// escreve fora do buffer de linha e corta a arte. Trava na compilacao.
+#define HB_CABE(ns)                                                            \
+  static_assert(ns::kOrigemX >= palco::kCol0 && ns::kOrigemY >= palco::kLin0 && \
+                    ns::kOrigemX + ns::kLargura <= palco::kCol0 + palco::kLarg && \
+                    ns::kOrigemY + ns::kAltura <= palco::kLin0 + palco::kAlt,  \
+                #ns " nao cabe na caixa do palco declarada em ui.h")
+HB_CABE(clawd_laptop);
+HB_CABE(clawd_acenando);
+HB_CABE(clawd_pronto);
+HB_CABE(clawd_andando);
+HB_CABE(clawd_parado);
+#undef HB_CABE
+
+const Anim& animDoEstado(hb::State s) {
+  switch (s) {
+    case hb::State::WORKING:   return kAnimLaptop;
+    case hb::State::NEEDS_YOU: return kAnimAcenando;
+    case hb::State::DONE:      return kAnimPronto;
+    case hb::State::IDLE:      return kAnimAndando;
+    default:                   return kAnimParado;
+  }
+}
+
+// O tempo de cada quadro vem da propria animacao oficial (12 fps no Lottie do
+// laptop, 80-90 ms nos GIFs), entao nao ha mais tabela de batidas a manter em
+// sincronia com a arte: o ritmo e o que a Anthropic desenhou.
+int quadroDoEstado(hb::State s, uint32_t ms) {
+  const Anim& a = animDoEstado(s);
+  if (a.nQuadros <= 1) return 0;
+  return (int)((ms / a.msPorQuadro) % a.nQuadros);
+}
+
+// Faixa do titulo: nome do agente a esquerda, modelo a direita. O modelo saiu
+// do rodape (onde disputava espaco com a barra de contexto e com os pontos de
+// pagina, e ficava ilegivel) para ca, que e onde informacao de identidade
+// pertence. Redesenhada em todo quadro, nao so quando `completo`: o modelo
+// muda sem que a tela seja repintada inteira.
+void faixaTitulo(TFT_eSPI& tft, const hb::Tema& t, const std::string& modelo) {
+  tft.setTextColor(t.fundo, t.acento);
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextPadding(0);
+  tft.drawString(t.nome, 8, 5, 2);
+  tft.setTextDatum(TR_DATUM);
+  tft.setTextPadding(120);
+  tft.drawString(hb::truncar(modelo, 16).c_str(), 232, 5, 2);
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextPadding(0);
 }
 
 void desenharClaude(TFT_eSPI& tft, const hb::AppState& s,
@@ -42,123 +153,91 @@ void desenharClaude(TFT_eSPI& tft, const hb::AppState& s,
   if (completo) {
     tft.fillScreen(t.fundo);
     tft.fillRect(0, 0, HB_LARGURA, 26, t.acento);
-    tft.setTextColor(t.fundo, t.acento);
-    tft.drawString(t.nome, 8, 5, 2);
   }
+  faixaTitulo(tft, t, a.model);
 
-  // Mascote: oscila em senoide enquanto o estado tem pulso. Amplitude maxima
-  // em pixels - usada tanto no calculo do deslocamento quanto para saber a
-  // faixa constante de linhas que precisa ser repintada a cada frame (ver
-  // comentario abaixo). Se a amplitude ou a altura do sprite mudarem, a
-  // faixa se ajusta sozinha porque e calculada a partir destas mesmas
-  // constantes.
-  const int kAmplitudeMascote = 2;
-  const uint16_t periodo = hb::pulsoDoEstado(a.state);
-  const int desloc = periodo
-      ? (int)(kAmplitudeMascote * sinf(6.2831f * (ms % periodo) / periodo))
-      : 0;
-  const int sx = (HB_LARGURA - clawd::kLargura) / 2;
-  const int syBase = 40;
-  const int sy = syBase + desloc;
+  // Mascote: 34 x 30 celulas do palco a 4 px por celula = 136 x 120 px,
+  // centrado na largura e comecando em y=28. desenharAnim pinta a caixa
+  // inteira em todo quadro, entao nao ha faixa a limpar na mao.
+  desenharAnim(tft, animDoEstado(a.state), quadroDoEstado(a.state, ms),
+               (HB_LARGURA - palco::kLarg * kEscMascote) / 2, kTopoMascote,
+               kEscMascote, t.fundo);
 
-  // desenharSprite so repinta as linhas [sy, sy+kAltura) do frame atual.
-  // Como sy oscila entre quadros, uma linha coberta num quadro pode ficar
-  // fora da caixa no proximo, e nunca seria apagada. A faixa
-  // [bandaTopo, bandaFundo) e constante entre quadros (nao depende de
-  // desloc), entao apagamos manualmente, a cada quadro, a parte dela que o
-  // sprite nao esta cobrindo agora. Resultado: toda linha da faixa e
-  // pintada em todo quadro, seja pelo sprite (com sua propria mascara) seja
-  // pelo fundo aqui.
-  const int bandaTopo = syBase - kAmplitudeMascote;
-  const int bandaFundo = syBase + kAmplitudeMascote + clawd::kAltura;
-  if (sy > bandaTopo) {
-    tft.fillRect(sx, bandaTopo, clawd::kLargura, sy - bandaTopo, t.fundo);
-  }
-  if (sy + clawd::kAltura < bandaFundo) {
-    tft.fillRect(sx, sy + clawd::kAltura, clawd::kLargura,
-                 bandaFundo - (sy + clawd::kAltura), t.fundo);
-  }
-  desenharSprite(tft, clawd::kFrames[poseDoEstado(a.state)],
-                 clawd::kMascaras[poseDoEstado(a.state)],
-                 clawd::kLargura, clawd::kAltura, sx, sy, t.fundo);
-
-  // Estado e cronometro.
+  // Verticais medidas, nao chutadas: fonte 4 = 26 px, fonte 2 = 16 px. Cada
+  // linha abaixo declara a faixa que ocupa, e nenhuma encosta na seguinte -
+  // era exatamente esse encosto (barra de contexto em 284-291 colada no
+  // modelo em 292) que embolava o texto na tela real.
   tft.setTextDatum(TL_DATUM);
   tft.setTextPadding(HB_LARGURA - 16);
+
   tft.setTextColor(corEstado, t.fundo);
-  tft.drawString(hb::rotuloDeEstado(a.state), 8, 152, 4);
+  tft.drawString(hb::rotuloDeEstado(a.state), 8, 154, 4);   // 154-180
 
   const uint32_t decorrido = (agoraEpoch > a.since) ? (agoraEpoch - a.since) : 0;
   tft.setTextColor(t.texto, t.fundo);
-  tft.drawString(hb::duracaoCurta(decorrido).c_str(), 8, 180, 4);
+  tft.drawString(hb::duracaoCurta(decorrido).c_str(), 8, 184, 4);  // 184-210
 
   // Detalhe: ferramenta e projeto, ou a mensagem quando ele te chama.
   std::string detalhe;
   if (a.state == hb::State::NEEDS_YOU && !a.message.empty()) {
-    detalhe = hb::truncar(a.message, 32);
+    detalhe = hb::truncar(a.message, 30);
   } else if (!a.tool.empty()) {
     detalhe = a.tool + (a.project.empty() ? "" : " . " + hb::truncar(a.project, 14));
   }
   tft.setTextColor(t.textoFraco, t.fundo);
-  tft.drawString(detalhe.c_str(), 8, 208, 2);
+  tft.drawString(detalhe.c_str(), 8, 216, 2);               // 216-232
 
-  char sess[24];
-  snprintf(sess, sizeof(sess), "%u sessao%s", (unsigned)a.sessions,
-           a.sessions == 1 ? "" : "es");
-  tft.drawString(a.sessions ? sess : "", 8, 226, 2);
+  // Sessoes e contexto na mesma linha. O contexto era uma barra propria no
+  // rodape; virou numero porque a barra que importa nesta tela e a de 5 h, e
+  // duas barras empilhadas nao cabiam legiveis no que sobra da altura.
+  // O plural sai de "sess" + "ao"/"oes": a versao anterior concatenava "es"
+  // em "sessao" e escrevia "sessaoes" na tela.
+  char linhaSess[40];
+  linhaSess[0] = 0;
+  int n = 0;
+  if (a.sessions) {
+    n = snprintf(linhaSess, sizeof(linhaSess), "%u sess%s", (unsigned)a.sessions,
+                 a.sessions == 1 ? "ao" : "oes");
+    if (n < 0 || n >= (int)sizeof(linhaSess)) n = (int)sizeof(linhaSess) - 1;
+  }
+  if (a.contextPct >= 0) {
+    snprintf(linhaSess + n, sizeof(linhaSess) - n, "%sctx %u%%",
+             n ? " . " : "", (unsigned)hb::clampPct(a.contextPct));
+  }
+  tft.drawString(linhaSess, 8, 236, 2);                     // 236-252
 
   // Barra da janela de 5h. Esmaece quando o dado esta velho (>5 min).
   if (a.usage.presente) {
     const bool velho = (agoraEpoch > a.usage.coletadoEm + 300);
     const uint16_t corBarra = velho ? t.textoFraco : t.acento;
-    tft.setTextColor(t.textoFraco, t.fundo);
-    tft.drawString("5h", 8, 250, 2);
-    tft.drawRect(30, 250, 160, 12, t.textoFraco);
-    tft.fillRect(31, 251, 158, 10, t.fundo);
     // Trava em [0,100]: o daemon ainda nao existe, e um valor invalido
     // pintaria uma barra mais larga que o proprio contorno.
     const uint8_t sessionPct = hb::clampPct(a.usage.sessionPct);
-    tft.fillRect(31, 251, (158 * sessionPct) / 100, 10, corBarra);
+    tft.setTextColor(t.textoFraco, t.fundo);
+    // Padding igual ao vao ate a barra (8 a 40): sem isto "5h" ficava
+    // espremido contra o contorno, sem respiro nenhum entre letra e retangulo.
+    tft.setTextPadding(32);
+    tft.drawString("5h", 8, 260, 2);                        // 260-276
+    tft.drawRect(40, 260, 144, 16, t.textoFraco);
+    tft.fillRect(41, 261, 142, 14, t.fundo);
+    tft.fillRect(41, 261, (142 * sessionPct) / 100, 14, corBarra);
     char pct[8];
     snprintf(pct, sizeof(pct), "%u%%", (unsigned)sessionPct);
-    tft.drawString(pct, 196, 250, 2);
+    tft.setTextPadding(44);
+    tft.drawString(pct, 190, 260, 2);
 
-    const int64_t faltam = (int64_t)a.usage.resetsAt - (int64_t)agoraEpoch;
-    tft.drawString(("reseta em " + hb::contagemRegressiva(faltam)).c_str(), 8, 266, 2);
+    tft.setTextPadding(HB_LARGURA - 16);
+    tft.drawString(("reseta em " + hb::contagemRegressiva(
+                        (int64_t)a.usage.resetsAt - (int64_t)agoraEpoch)).c_str(),
+                   8, 282, 2);                              // 282-298
   } else {
+    // fillRect explicito sobre a faixa inteira do bloco de uso (rotulo,
+    // barra e contagem), em vez de drawString("") com padding chutado.
+    tft.fillRect(8, 260, HB_LARGURA - 16, 38, t.fundo);
     tft.setTextColor(t.textoFraco, t.fundo);
     tft.setTextPadding(HB_LARGURA - 16);
-    tft.drawString("uso indisponivel", 8, 250, 2);
-    // fillRect explicito sobre a banda conhecida (altura real da fonte 2),
-    // em vez de um drawString("") cujo padding era um chute sobre se a
-    // altura da fonte cobre mesmo a linha inteira.
-    tft.fillRect(8, 266, HB_LARGURA - 16, tft.fontHeight(2), t.fundo);
+    tft.drawString("uso indisponivel", 8, 260, 2);
   }
-
-  // Contexto e modelo. Mesmo mecanismo do bloco de uso acima: quando o dado
-  // e desconhecido, a linha e sobrescrita com um drawString de padding
-  // largo em vez de deixar a barra da rodada anterior no ar.
-  if (a.contextPct >= 0) {
-    tft.setTextColor(t.textoFraco, t.fundo);
-    tft.drawString("ctx", 8, 284, 2);
-    tft.drawRect(30, 284, 100, 8, t.textoFraco);
-    tft.fillRect(31, 285, 98, 6, t.fundo);
-    tft.fillRect(31, 285, (98 * hb::clampPct(a.contextPct)) / 100, 6, t.texto);
-  } else {
-    // fillRect explicito sobre a banda conhecida (rotulo "ctx" + barra,
-    // cobertas pela altura real da fonte 2), em vez de um drawString("")
-    // cujo padding era um chute sobre a cobertura.
-    tft.fillRect(8, 284, HB_LARGURA - 16, tft.fontHeight(2), t.fundo);
-  }
-  // y=292: fonte 2 mede 16px de altura (medido via TFT_eSPI::fontHeight),
-  // entao esta linha ocupa as linhas 292-307. Router::desenharPontos desenha
-  // os pontos de pagina em HB_ALTURA-7=313 (raio 3, linhas 310-316): as duas
-  // faixas nao se tocam. O antigo y=298 ocupava 298-313, direto sob os
-  // pontos em 312 - um modelo longo (padding de HB_LARGURA-16) apagava os
-  // pontos a cada quadro. 292 tambem fica abaixo da barra de contexto (fillRect
-  // em y=284, altura 8 -> termina em 291), entao nao arranha a barra.
-  tft.setTextPadding(HB_LARGURA - 16);
-  tft.drawString(a.model.c_str(), 8, 292, 2);
   tft.setTextPadding(0);
 }
 

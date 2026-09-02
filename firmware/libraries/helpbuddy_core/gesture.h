@@ -7,7 +7,11 @@ namespace hb {
 enum class Gesto : uint8_t { NENHUM, TOQUE, SWIPE_ESQ, SWIPE_DIR, TOQUE_LONGO };
 
 static const uint16_t kLimiarToque   = 600;  // medido: ruido 2-32, toque 1700+
-static const int16_t  kMinSwipePx    = 60;   // 1/4 da largura da tela
+// 40, nao 60 (1/4 da tela): 60px exigia arrastar quase um terco da largura
+// pra contar como swipe, e comecando do meio da tela sobrava pouco espaco
+// fisico pra isso -- o gesto ficava dificil demais na pratica. 40 ainda e
+// bem mais que o ruido de um toque parado.
+static const int16_t  kMinSwipePx    = 40;
 static const uint32_t kMsToqueLongo  = 2000;
 
 class DetectorGesto {

@@ -3,3 +3,9 @@ bench/statusline_capture.json
 bench/settings.json.bak
 firmware/.test_output.txt
 firmware/helpbuddy/secrets.h
+firmware/assets_src/oficial/
+daemon/node_modules/
+daemon/.pausar-uso
+daemon/.env
+daemon/daemon.out.log
+daemon/daemon.err.log

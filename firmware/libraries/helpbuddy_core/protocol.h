@@ -28,6 +28,7 @@ inline void lerAgente(JsonObjectConst o, AgentState& a, uint32_t recebidoEm) {
   a.message    = o["message"] | "";
   a.sessions   = o["sessions"] | 0;
   a.contextPct = o["context_pct"] | -1;
+  a.tokens     = o["tokens"] | 0u;
 
   JsonObjectConst u = o["usage"];
   if (!u.isNull()) {

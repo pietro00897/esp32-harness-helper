@@ -1,0 +1,190 @@
+'use strict';
+const os = require('node:os');
+const path = require('node:path');
+
+const env = require('./env.js');
+// Carregado antes de tudo: e daqui que ANTHROPIC_API_KEY pode vir, se a
+// variavel de ambiente de verdade nao a tiver definido. daemon/.env e
+// gitignorado -- o padrao e o mesmo do firmware/helpbuddy/secrets.h.
+env.carregar(path.join(__dirname, '..', '.env'));
+
+const { agregar } = require('./estado.js');
+const { Claude } = require('./claude.js');
+const hermes = require('./hermes.js');
+const { lerToken, coletar, coletarComApiKey, TokenExpirado } = require('./uso.js');
+const { montar } = require('./protocolo.js');
+const servidorMod = require('./servidor.js');
+const pausa = require('./pausa.js');
+
+const PORTA = 8787;
+const HEARTBEAT_MS = 10 * 1000;        // o firmware desiste aos 30 s
+const COLETA_USO_MS = 5 * 60 * 1000;   // gasta cota para medir cota: 288/dia
+const POLL_HERMES_MS = 2 * 1000;
+
+const CAMINHO_TOKEN = path.join(os.homedir(), '.claude', '.credentials.json');
+const CAMINHO_HERMES = process.env.HB_HERMES_DB ||
+  path.join(os.homedir(), 'AppData', 'Local', 'hermes', 'state.db');
+
+// Botao de pausa da coleta de uso: ela gasta cota real (1 token a cada 5 min)
+// para medir a cota, e nem todo mundo quer pagar esse preco pela barra de 5h.
+// Fonte de verdade unica: o arquivo que pausa.js controla, conferido a cada
+// tentativa de coleta (nao so no boot) -- por isso `npm run pausar-uso` e
+// `npm run retomar-uso` funcionam com o daemon ja rodando, sem reiniciar nada.
+// HB_SEM_USO=1 so pre-cria o arquivo no boot, para quem quer subir ja pausado
+// sem rodar o comando primeiro; depois disso e o arquivo que manda, entao
+// `retomar-uso` sempre destrava, mesmo num daemon que subiu com a variavel.
+if (process.env.HB_SEM_USO === '1') pausa.pausar();
+const pausado = () => pausa.estaPausado();
+
+const agora = () => Math.floor(Date.now() / 1000);
+
+const claude = new Claude();
+let sessoesHermes = [];
+let uso = null;
+let tokenMorto = false;
+
+// Instante em que cada agente ficou sem sessao nenhuma. Guardado aqui porque
+// `agregar` e pura: sem esta memoria o `since` do estado vazio andaria a cada
+// chamada, o deduplicador nunca economizaria envio, e o cronometro da tela
+// ficaria preso em "0s".
+const vazioDesde = { claude: 0, hermes: 0 };
+
+function agregarAgente(nome, sessoes, t) {
+  if (!sessoes.length) {
+    if (!vazioDesde[nome]) vazioDesde[nome] = t;
+    return agregar(sessoes, t, vazioDesde[nome]);
+  }
+  vazioDesde[nome] = 0;
+  return agregar(sessoes, t);
+}
+
+function estadoAtual() {
+  const t = agora();
+  return montar({
+    claude: agregarAgente('claude', claude.sessoes(t), t),
+    hermes: agregarAgente('hermes', sessoesHermes, t),
+    uso,
+    agora: t,
+  });
+}
+
+const servidor = servidorMod.criar({
+  aoEvento: (evento) => {
+    claude.aplicar(evento, agora());
+    publicar();
+  },
+  estadoAtual,
+});
+
+// Publica so quando o objeto muda de verdade, mais o heartbeat. Sem isto, cada
+// PostToolUse de uma sessao parada geraria um envio identico ao anterior.
+let ultimaChave = '';
+let ultimoEnvio = 0;
+function publicar(forcar = false) {
+  const obj = estadoAtual();
+  // Compara SO obj.agents, nao o objeto inteiro: `t` muda a cada segundo, e
+  // incluindo-o a comparacao seria sempre falsa -- o deduplicador nao
+  // economizaria envio nenhum. O `t` existe para o firmware saber a hora, nao
+  // para dizer se o estado mudou.
+  const chave = JSON.stringify(obj.agents);
+  const t = Date.now();
+  if (!forcar && chave === ultimaChave && t - ultimoEnvio < HEARTBEAT_MS) return;
+  ultimaChave = chave;
+  ultimoEnvio = t;
+  servidor.difundir(obj);
+}
+
+// O prefixo de um token OAuth do Claude ("sk-ant-oat01-...") e diferente do
+// de uma chave de API de verdade ("sk-ant-api03-..."). ANTHROPIC_API_KEY e o
+// nome de variavel mais familiar, entao e comum colar ali um token OAuth por
+// engano -- os dois "parecem" credencial da mesma forma. Detectar pelo
+// formato evita que essa confusao vire um 401 silencioso: um token OAuth
+// mandado como x-api-key nunca autentica.
+const PREFIXO_TOKEN_OAUTH = 'sk-ant-oat01-';
+
+// Tres fontes possiveis para a barra de uso, nesta ordem de preferencia:
+//
+//   1. ANTHROPIC_API_KEY contendo um token OAuth (prefixo sk-ant-oat01-).
+//      Mede a janela de 5h de verdade, como o token lido do arquivo (fonte
+//      3) -- so que colado a mao em vez de lido do Claude Code.
+//   2. ANTHROPIC_API_KEY contendo uma chave de API de verdade. Mede um
+//      bucket de tokens por minuto que se repoe sozinho, NAO a janela de 5h
+//      da assinatura Pro/Max: sao dois sistemas de limite diferentes. Existe
+//      para contas onde o Claude Code nao guarda um token OAuth utilizavel
+//      em ~/.claude/.credentials.json (login gerenciado por SSO/organizacao,
+//      por exemplo).
+//   3. O token OAuth lido de ~/.claude/.credentials.json, se
+//      ANTHROPIC_API_KEY nao estiver configurada.
+//
+// As tres usam a mesma classe de erro (TokenExpirado): credencial invalida
+// ou expirada, seja ela qual for, para de tentar ate o proximo restart.
+async function coletarUso() {
+  if (pausado() || tokenMorto) return;
+  try {
+    let novo;
+    const credencial = process.env.ANTHROPIC_API_KEY;
+    if (credencial && credencial.startsWith(PREFIXO_TOKEN_OAUTH)) {
+      novo = await coletar({ token: credencial, buscar: fetch, agora: agora() });
+    } else if (credencial) {
+      novo = await coletarComApiKey({ apiKey: credencial, buscar: fetch, agora: agora() });
+    } else {
+      const token = lerToken(CAMINHO_TOKEN);
+      if (!token) return;
+      novo = await coletar({ token, buscar: fetch, agora: agora() });
+    }
+    // Coleta falha (rede fora, 500) devolve null: mantemos o ultimo valor
+    // conhecido e deixamos o firmware esmaece-lo pela idade. Apagar a barra a
+    // cada soluco de rede seria pior que mostrar dado de 6 minutos atras.
+    if (novo) { uso = novo; publicar(); }
+  } catch (e) {
+    if (e instanceof TokenExpirado) {
+      // Nem a API key nem o token OAuth sao renovados por aqui. Paramos de
+      // tentar ate o proximo restart, senao ficariamos batendo num 401 a
+      // cada 5 min.
+      tokenMorto = true;
+      console.error('[uso] credencial invalida ou expirada; renove-a e reinicie o daemon');
+    }
+  }
+}
+
+function lerHermes() {
+  const db = hermes.abrir(CAMINHO_HERMES);
+  if (!db) { sessoesHermes = []; return; }
+  try {
+    sessoesHermes = hermes.sessoesDoBanco(db, agora());
+  } catch (e) {
+    // Banco ilegivel: cartao do Hermes mostra "sem dados", tela do Claude
+    // intocada. Uma fonte quebrada nao pode derrubar a outra.
+    sessoesHermes = [];
+  } finally {
+    try { db.close(); } catch (e) {}
+  }
+  publicar();
+}
+
+servidor.escutar(PORTA);
+console.error(`[daemon] ouvindo em http://127.0.0.1:${PORTA} (ws em /ws)`);
+console.error(`[daemon] hermes: ${CAMINHO_HERMES}`);
+if (pausado()) console.error('[uso] coleta pausada -- "npm run retomar-uso" para religar');
+
+lerHermes();
+coletarUso();
+setInterval(lerHermes, POLL_HERMES_MS);
+setInterval(coletarUso, COLETA_USO_MS);
+// O heartbeat tambem re-publica quando so o tempo passou: o decaimento de
+// TERMINOU para LIVRE nao gera evento nenhum, e sem isto a tela ficaria em
+// TERMINOU ate o proximo hook.
+setInterval(() => publicar(true), HEARTBEAT_MS);
+
+// Rede de seguranca: o daemon roda por dias, e uma excecao solta em callback
+// assincrono o mataria em silencio. So a mensagem, nunca o objeto de erro.
+process.on('uncaughtException', (e) => {
+  console.error('[daemon] excecao nao capturada:', e && e.message);
+});
+process.on('unhandledRejection', (e) => {
+  console.error('[daemon] promessa rejeitada sem tratamento:', e && e.message);
+});
+
+for (const sinal of ['SIGINT', 'SIGTERM']) {
+  process.on(sinal, () => { servidor.fechar(); process.exit(0); });
+}

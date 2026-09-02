@@ -61,17 +61,19 @@ usado enquanto o USB do PC estiver conectado, para evitar conflito de fontes.
 ## Arquitetura
 
 ```
-   CLAUDE CODE                          PC (Windows)                    ESP32
+   CLAUDE (app desktop)                 PC (Windows)                    ESP32
 ┌────────────────┐                ┌──────────────────────┐        ┌──────────────┐
 │ hooks          │──POST /event──▶│                      │        │              │
-│                │   localhost    │   helpbuddy-daemon   │◀──WS──▶│  firmware    │
-├────────────────┤                │      (Python)        │        │              │
-│ statusLine     │──stdin JSON───▶│  ┌────────────────┐  │        │ TFT 2.4"     │
-└────────────────┘                │  │ estado agregado│  │        │ + touch      │
-                                  │  │ Claude │Hermes │  │        └──────────────┘
-   HERMES AGENT                   │  └────────────────┘  │
-┌────────────────┐                │           ▲          │
-│ state.db       │◀───polling─────│  observador Hermes   │
+└────────────────┘   localhost    │   helpbuddy-daemon   │◀──WS──▶│  firmware    │
+                                  │       (Node)         │        │              │
+   api.anthropic.com              │  ┌────────────────┐  │        │ TFT 2.4"     │
+┌────────────────┐   cabeçalhos   │  │ estado agregado│  │        │ + touch      │
+│ /v1/messages   │◀───de rate ────│  │ Claude │Hermes │  │        └──────────────┘
+└────────────────┘      limit     │  └────────────────┘  │
+                                  │           ▲          │
+   HERMES AGENT                   │           │          │
+┌────────────────┐                │  observador Hermes   │
+│ state.db       │◀───polling─────│                      │
 │ gateway_state  │                └──────────────────────┘
 └────────────────┘
 ```
@@ -87,11 +89,18 @@ firmware faz sozinha é o cronômetro na tela, a partir do timestamp `since`.
 
 ### Componentes
 
-**1. Adaptadores do Claude Code**
-Dois scripts. Os *hooks* (`SessionStart`, `UserPromptSubmit`, `PreToolUse`,
-`PostToolUse`, `Notification`, `Stop`, `SessionEnd`) fazem POST em localhost. O
-*statusLine forwarder* lê o JSON do stdin, encaminha ao daemon **e imprime a
-statusline normal no stdout** — o usuário não perde a statusline.
+**1. Adaptador do Claude — hooks, só hooks**
+Os *hooks* (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`,
+`Notification`, `Stop`, `SessionEnd`) fazem POST em localhost.
+
+**Não há adaptador de statusLine.** A versão anterior desta spec previa um, e
+estava errada para este usuário: o `statusLine` é recurso do Claude Code **no
+terminal**, e o Pedro usa o **aplicativo desktop**, que não tem barra de status
+para desenhá-lo. Medido em 2026-08-31: o `statusLine` estava instalado no
+`~/.claude/settings.json` havia três dias e nunca produziu o arquivo de captura;
+a sessão do app se identifica como `entrypoint = claude-desktop`. Os **hooks**,
+ao contrário, rodam em toda superfície — terminal, extensões de IDE, app desktop
+e web (documentado, e é o que sustenta este componente).
 
 Restrição dura: esses scripts rodam dentro do fluxo do usuário e bloqueiam o
 Claude enquanto executam. Timeout ~200 ms, falha silenciosa, nunca escrevem em
@@ -100,15 +109,14 @@ Claude travado.
 
 **Implementação: `curl.exe` puro, sem runtime.** Medido: iniciar o Node custa
 205 ms — sozinho já estouraria o orçamento. O `curl` nativo do Windows
-(`System32`, v8.18) resolve os dois adaptadores em ~10-20 ms:
+(`System32`, v8.18) resolve o adaptador em ~10-20 ms:
 
 ```
-curl -s --max-time 0.3 --data-binary @- http://127.0.0.1:8787/statusline
+curl -s --max-time 0.3 --data-binary @- http://127.0.0.1:8787/event
 ```
 
-O `curl` lê o JSON do stdin, envia ao daemon e imprime a resposta no stdout —
-então **o daemon devolve o texto da statusline**, e o adaptador inteiro é essa
-linha. Os hooks usam a mesma forma contra `/event`.
+O `curl` lê o JSON do hook no stdin e envia ao daemon. O adaptador inteiro é
+essa linha.
 
 **2. Observador do Hermes**
 Módulo isolado que traduz o `state.db` para o mesmo formato que o Claude produz.
@@ -221,11 +229,41 @@ O daemon envia um objeto completo a cada mudança. Sem deltas.
 
 ### Barra de uso da janela de 5h
 
-O valor real vem de `rate_limits.session.used_percentage` e `resets_at` no JSON
-que o Claude Code entrega ao statusLine — o mesmo dado do `/usage`, sem
-estimativa e sem chamada de rede. Só existe enquanto há sessão ativa, então o
-daemon **guarda o último valor conhecido com a hora de coleta** e o firmware o
-exibe esmaecido quando envelhecido, em vez de sumir com a barra.
+O valor vem dos **cabeçalhos de rate limit de uma chamada à API**, não do app.
+O daemon lê o token OAuth que o Claude Code já guarda em
+`~/.claude/.credentials.json`, faz um POST mínimo em
+`https://api.anthropic.com/v1/messages` e lê a resposta:
+
+| cabeçalho | vira |
+|---|---|
+| `anthropic-ratelimit-unified-5h-utilization` | `usage.session_pct` (fração 0..1, x100) |
+| `anthropic-ratelimit-unified-5h-reset` | `usage.resets_at` |
+| `anthropic-ratelimit-unified-7d-utilization` | `usage.week_pct` |
+
+O limite é da **conta**, não da sessão: a chamada do daemon enxerga a mesma
+janela que o app desktop está consumindo. Corpo da chamada: Haiku 4.5,
+`max_tokens: 1`, mensagem `"hi"` — o menor request que ainda devolve os
+cabeçalhos.
+
+**Isso gasta cota para medir cota**, e não há como não gastar: os cabeçalhos só
+vêm numa resposta de verdade. Por isso o intervalo é de **5 minutos**, não de
+60 s — 288 chamadas de 1 token por dia em vez de 1.440, sem perda prática de
+utilidade, já que a janela é de 5 h.
+
+O daemon **nunca renova o token**: quem renova é o Claude Code. Um 401/403
+significa token expirado, e a resposta certa é parar de mandar `usage` até o
+Claude Code re-semear o arquivo — não tentar renovar por conta própria.
+
+Por que não pelo app: o `statusLine`, que entrega
+`rate_limits.five_hour.used_percentage` pronto, **não roda no app desktop** (ver
+"Adaptador do Claude"). O que o app grava em disco é só `quotaLimits`, e só no
+instante em que o limite é atingido — traz `resetsAt` e `rateLimitType`, nunca o
+percentual. Medido no transcrito real: 4 ocorrências em 2.577 linhas, todas com
+`status: "rejected"`, nenhuma com percentual.
+
+Como o valor só existe depois de uma coleta bem-sucedida, o daemon **guarda o
+último valor conhecido com a hora de coleta** e o firmware o exibe esmaecido
+quando envelhecido, em vez de sumir com a barra.
 
 `usage.collected_at` (epoch, opcional) carrega essa hora de coleta. **Não pode
 ser o `t` do topo da mensagem**: o daemon reenvia o objeto inteiro a cada
@@ -233,7 +271,7 @@ heartbeat (10 s) mesmo sem mudança, então se o firmware usasse `t` como hora
 de coleta o teste de envelhecimento (`agora > collected_at + 300`) nunca
 seria verdadeiro — um valor de horas atrás sempre pareceria ter acabado de
 chegar, e a barra jamais esmaeceria. `collected_at` é o instante em que o
-daemon *leu* o valor do statusLine, não o instante em que reenviou o objeto
+daemon *leu* o valor da API, não o instante em que reenviou o objeto
 que o carrega. Campo ausente (daemon antigo, ou nunca houve sessão ativa)
 cai no `t` da mensagem — degrada para o comportamento anterior, não quebra.
 
@@ -351,7 +389,7 @@ Princípio: **nada disso pode atrapalhar o trabalho do usuário.**
 |---|---|
 | WiFi cai | Último estado esmaecido + faixa "sem conexão"; reconexão com backoff |
 | Daemon morre | Idem, detectado pelo silêncio do heartbeat |
-| Claude fecha no meio de uma tool | Sem evento nem statusLine por **60 s** → daemon marca `DESCONECTADO` |
+| Claude fecha no meio de uma tool | Sem evento de hook por **60 s** → daemon marca `DESCONECTADO` |
 | Hermes ilegível | Card do Hermes mostra "sem dados"; tela do Claude intocada |
 | JSON malformado | Descarta a mensagem, mantém o estado anterior |
 | ESP32 reinicia | Reconecta e pede o estado completo |
@@ -410,9 +448,16 @@ Cada um pode mudar uma decisão, e todos são baratos agora e caros depois.
    "Observador do Hermes" e "Origem dos assets".
 2. **Backlight:** o pino `LED` da placa aceita PWM de um GPIO, ou puxa corrente
    do backlight direto? Verificar antes de sair do `3V3` fixo.
-3. **`rate_limits`:** o campo realmente aparece no statusLine JSON desta conta e
-   versão do Claude Code? (documentado como exclusivo de assinantes Pro/Max, e
-   só após a primeira resposta da sessão).
+3. ~~**`rate_limits`:** o campo realmente aparece no statusLine JSON desta conta
+   e versão do Claude Code?~~ — **RESOLVIDO (2026-08-31), com a pergunta
+   trocada.** A pergunta original pressupunha o Claude Code no terminal. O
+   usuário usa o **app desktop**, onde o statusLine não roda, então a resposta
+   seria irrelevante mesmo se fosse sim. A pergunta certa era "de onde vem o
+   percentual da janela de 5 h para quem usa o app?", e a resposta são os
+   cabeçalhos de rate limit de uma chamada à API — ver "Barra de uso da janela
+   de 5h" e "Adaptador do Claude". O nome do campo no statusLine também estava
+   errado aqui: é `rate_limits.five_hour.used_percentage`, não
+   `rate_limits.session.used_percentage`.
 
 ## Fora de escopo
 
