@@ -42,16 +42,24 @@ static void cartao(TFT_eSPI& tft, const hb::Tema& t, const hb::AgentState& a,
   tft.drawString(det.c_str(), tx, y0 + 86, 2);
 
   // A barra de uso so existe quando a.usage.presente. Quando o dado
-  // desaparece (ou nunca chegou), a regiao onde ela iria precisa ser
-  // repintada com o fundo do cartao - senao uma barra de uma rodada anterior
-  // fica presa na tela para sempre.
+  // desaparece (ou nunca chegou), a regiao onde ela iria (bar + percentual)
+  // precisa ser repintada com o fundo do cartao - senao uma barra ou um
+  // numero de uma rodada anterior fica preso na tela para sempre.
+  const int kLarguraPct = 34;
   if (a.usage.presente) {
     // Trava em [0,100]: ver hb::clampPct em format.h.
+    const uint8_t pctVal = hb::clampPct(a.usage.sessionPct);
     tft.drawRect(tx, y0 + 108, 110, 10, t.textoFraco);
     tft.fillRect(tx + 1, y0 + 109, 108, 8, t.fundo);
-    tft.fillRect(tx + 1, y0 + 109, (108 * hb::clampPct(a.usage.sessionPct)) / 100, 8, t.acento);
+    tft.fillRect(tx + 1, y0 + 109, (108 * pctVal) / 100, 8, t.acento);
+    char pct[8];
+    snprintf(pct, sizeof(pct), "%u%%", (unsigned)pctVal);
+    tft.setTextColor(t.textoFraco, t.fundo);
+    tft.setTextPadding(kLarguraPct);
+    tft.drawString(pct, tx + 116, y0 + 107, 1);
   } else {
     tft.fillRect(tx, y0 + 108, 110, 10, t.fundo);
+    tft.fillRect(tx + 116, y0 + 107, kLarguraPct, 10, t.fundo);
   }
   tft.setTextPadding(0);
 }

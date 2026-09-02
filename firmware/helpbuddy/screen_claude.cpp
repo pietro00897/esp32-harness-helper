@@ -214,11 +214,13 @@ void desenharClaude(TFT_eSPI& tft, const hb::AppState& s,
     // pintaria uma barra mais larga que o proprio contorno.
     const uint8_t sessionPct = hb::clampPct(a.usage.sessionPct);
     tft.setTextColor(t.textoFraco, t.fundo);
-    tft.setTextPadding(0);
+    // Padding igual ao vao ate a barra (8 a 40): sem isto "5h" ficava
+    // espremido contra o contorno, sem respiro nenhum entre letra e retangulo.
+    tft.setTextPadding(32);
     tft.drawString("5h", 8, 260, 2);                        // 260-276
-    tft.drawRect(34, 260, 150, 16, t.textoFraco);
-    tft.fillRect(35, 261, 148, 14, t.fundo);
-    tft.fillRect(35, 261, (148 * sessionPct) / 100, 14, corBarra);
+    tft.drawRect(40, 260, 144, 16, t.textoFraco);
+    tft.fillRect(41, 261, 142, 14, t.fundo);
+    tft.fillRect(41, 261, (142 * sessionPct) / 100, 14, corBarra);
     char pct[8];
     snprintf(pct, sizeof(pct), "%u%%", (unsigned)sessionPct);
     tft.setTextPadding(44);
