@@ -69,12 +69,18 @@ void desenharHermes(TFT_eSPI& tft, const hb::AppState& s,
     snprintf(pct, sizeof(pct), "%u%%", (unsigned)ctxPct);
     tft.setTextPadding(44);
     tft.drawString(pct, 190, 240, 2);
-  } else {
-    // fillRect explicito sobre a faixa da barra antes de escrever por cima:
-    // o padding do drawString cobre a altura da fonte, nao os 16 px da barra.
+  } else if (a.tokens > 0) {
+    // O Hermes nao expoe janela de contexto (ver hermes.js), so o total
+    // acumulado de tokens da sessao -- menos preciso que um percentual, mas
+    // real, ao contrario de "contexto indisponivel" ocupando a mesma linha
+    // sem dizer nada.
     tft.fillRect(8, 240, HB_LARGURA - 16, 16, t.fundo);
     tft.setTextPadding(HB_LARGURA - 16);
-    tft.drawString("contexto indisponivel", 8, 240, 2);
+    tft.drawString(("tokens " + hb::tokensCurto(a.tokens)).c_str(), 8, 240, 2);
+  } else {
+    tft.fillRect(8, 240, HB_LARGURA - 16, 16, t.fundo);
+    tft.setTextPadding(HB_LARGURA - 16);
+    tft.drawString("sem dados de uso", 8, 240, 2);
   }
 
   // Plural por sufixo em "sess", nao por concatenar "es" em "sessao" - era

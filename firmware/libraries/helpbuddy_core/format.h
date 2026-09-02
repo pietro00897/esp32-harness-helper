@@ -45,6 +45,21 @@ inline uint8_t clampPct(int valor) {
   return (uint8_t)valor;
 }
 
+// "847" / "12.3k" / "1.4M". Contagem de tokens acumulada de uma sessao pode
+// passar de um milhao com facilidade (cache_read soma a cada turno) -- o
+// numero cru ficaria ilegivel no espaco de um cartao.
+inline std::string tokensCurto(uint32_t total) {
+  char buf[16];
+  if (total < 1000) {
+    snprintf(buf, sizeof(buf), "%u", (unsigned)total);
+  } else if (total < 1000000) {
+    snprintf(buf, sizeof(buf), "%.1fk", total / 1000.0);
+  } else {
+    snprintf(buf, sizeof(buf), "%.1fM", total / 1000000.0);
+  }
+  return std::string(buf);
+}
+
 // Corta com til no fim. O til ocupa um dos caracteres do limite.
 inline std::string truncar(const std::string& s, size_t maximo) {
   if (maximo == 0) return "";

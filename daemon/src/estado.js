@@ -54,7 +54,7 @@ function decair(sessao, agora) {
 function vazio(desde) {
   return {
     estado: 'DESCONECTADO', desde, tool: '', project: '',
-    model: '', contextPct: -1, message: '', sessions: 0,
+    model: '', contextPct: -1, tokens: 0, message: '', sessions: 0,
   };
 }
 
@@ -78,6 +78,9 @@ function agregar(sessoes, agora, vazioDesde = agora) {
     project: melhor.project,
     model: melhor.model,
     contextPct: melhor.contextPct,
+    // `|| 0`: sessoes do Claude nao tem esse campo (undefined); o firmware
+    // trata 0 como "sem dado", igual ja fazia antes deste campo existir.
+    tokens: melhor.tokens || 0,
     message: melhor.message,
     // Sessoes desconectadas nao contam: elas nao estao abertas, so nao foram
     // fechadas.

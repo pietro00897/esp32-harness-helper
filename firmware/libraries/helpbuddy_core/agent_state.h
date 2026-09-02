@@ -44,6 +44,7 @@ struct AgentState {
   std::string message;       // texto da notificacao, quando NEEDS_YOU
   uint8_t sessions = 0;
   int16_t contextPct = -1;   // -1 = desconhecido
+  uint32_t tokens = 0;       // total acumulado da sessao; 0 = sem dado
   Usage usage;
 };
 

@@ -19,6 +19,7 @@ function agenteNoFio(a) {
     project: a.project,
     model: a.model,
     context_pct: a.contextPct,
+    tokens: a.tokens || 0,
     message: a.message,
     sessions: a.sessions,
   };

@@ -47,7 +47,7 @@ test('os nomes de campo do fio sao exatamente os que o firmware parseia', () => 
   assert.deepEqual(Object.keys(o).sort(), ['agents', 't']);
   assert.deepEqual(Object.keys(o.agents).sort(), ['claude', 'hermes']);
   assert.deepEqual(Object.keys(o.agents.claude).sort(),
-    ['context_pct', 'message', 'model', 'project', 'sessions', 'since', 'state', 'tool', 'usage']);
+    ['context_pct', 'message', 'model', 'project', 'sessions', 'since', 'state', 'tokens', 'tool', 'usage']);
   assert.deepEqual(Object.keys(o.agents.claude.usage).sort(),
     ['collected_at', 'resets_at', 'session_pct', 'week_pct']);
 });
