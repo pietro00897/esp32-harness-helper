@@ -6,16 +6,16 @@ const { DatabaseSync } = require('node:sqlite');
 // `ended_at IS NULL`: existem sessoes antigas que nunca foram fechadas, e so o
 // primeiro criterio deixaria todas elas "abertas" para sempre.
 //
-// 6 horas, nao 300s: os 300s eram pensados pra decisao fina de estado (ver
-// SEM_EVENTOS em estado.js, que ja cuida de "silencio demais = DESCONECTADO"
-// pro caso de estar mesmo trabalhando). Aqui em cima e' so o corte grosso de
-// "essa sessao ainda existe?" -- com 300s, deixar o Hermes aberto e parado
-// por mais de 5 min (o caso normal de "abri e fui fazer outra coisa") ja
-// derrubava a sessao inteira da consulta, e o cartao mostrava DESCONECTADO
-// (sem dado nenhum) em vez de LIVRE (sabemos que esta ocioso). 6h cobre um
-// dia de trabalho parado e ainda descarta as sessoes zumbi de dias atras que
-// nunca setaram ended_at.
-const JANELA_ATIVA = 6 * 3600;
+// 48 horas, nao 6h: 6h ainda era curto demais. O Hermes so grava
+// last_activity_at quando ha mensagem nova -- ficar com o app aberto e
+// ocioso (sem nenhuma pergunta) NUNCA atualiza essa coluna, entao qualquer
+// janela fixa eventualmente estoura enquanto o app continua aberto do
+// mesmo jeito. Medido no banco de producao: as sessoes realmente ativas
+// ficavam paradas por 10-13h (fim de expediente, PC hibernando) enquanto as
+// sessoes zumbi de verdade (nunca fechadas, esquecidas) estavam paradas ha
+// 299h+ -- um intervalo enorme entre os dois grupos. 48h fica bem no meio:
+// cobre um fim de semana de app aberto sem uso e ainda descarta as zumbis.
+const JANELA_ATIVA = 48 * 3600;
 
 // Abre em somente-leitura: o banco e do Hermes, e o daemon nao tem nada que
 // escrever nele nem que segurar lock nele.

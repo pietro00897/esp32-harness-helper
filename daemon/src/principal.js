@@ -142,6 +142,15 @@ async function coletarUso() {
       // tentar ate o proximo restart, senao ficariamos batendo num 401 a
       // cada 5 min.
       tokenMorto = true;
+      // Apaga o ultimo valor conhecido em vez de deixa-lo preso na tela pra
+      // sempre: sem isto, um token que morre hoje deixava o firmware exibindo
+      // (e so esmaecendo) o percentual de horas atras indefinidamente -- um
+      // numero errado parado e' pior que "indisponivel". Ao contrario da
+      // falha de rede (linha 138), aqui sabemos que a credencial nao vai se
+      // recuperar sozinha ate o proximo restart, entao nao ha "6 minutos" a
+      // esperar: e' definitivo.
+      uso = null;
+      publicar();
       console.error('[uso] credencial invalida ou expirada; renove-a e reinicie o daemon');
     }
   }
