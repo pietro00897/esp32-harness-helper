@@ -15,6 +15,7 @@ const { lerToken, coletar, coletarComApiKey, TokenExpirado } = require('./uso.js
 const { montar } = require('./protocolo.js');
 const servidorMod = require('./servidor.js');
 const pausa = require('./pausa.js');
+const janela4h = require('./janela4h.js');
 
 const PORTA = 8787;
 const HEARTBEAT_MS = 10 * 1000;        // o firmware desiste aos 30 s
@@ -118,8 +119,16 @@ const PREFIXO_TOKEN_OAUTH = 'sk-ant-oat01-';
 //
 // As tres usam a mesma classe de erro (TokenExpirado): credencial invalida
 // ou expirada, seja ela qual for, para de tentar ate o proximo restart.
+// Pedido do usuario: a janela de 5h deve sempre comecar as 4:00 da manha, e
+// nenhuma chamada de uso deve rodar entre 00:30 e 4:00 -- senao a propria
+// coleta automatica (a cada 5 min) dispararia a janela de madrugada. Ver
+// janela4h.js para o motivo dos horarios. Isto e' independente do botao de
+// pausa manual (pausa.js): os dois podem valer ao mesmo tempo.
+let chaveUltimaAtivacao = null;
+
 async function coletarUso() {
   if (pausado() || tokenMorto) return;
+  if (janela4h.bloqueado(new Date())) return;
   try {
     let novo;
     const credencial = process.env.ANTHROPIC_API_KEY;
@@ -156,6 +165,18 @@ async function coletarUso() {
   }
 }
 
+// Roda a cada 30s (bem mais frequente que o intervalo de 5 min da coleta
+// normal) so pra pegar o instante em que o relogio cruza as 4:00 com
+// precisao de segundos, e nao "em ate 5 minutos depois", que e' o atraso
+// que o setInterval(coletarUso, COLETA_USO_MS) sozinho teria.
+function verificarAtivacaoDiaria() {
+  const d = new Date();
+  if (janela4h.devePreAtivar(d, chaveUltimaAtivacao)) {
+    chaveUltimaAtivacao = janela4h.chaveDoDia(d);
+    coletarUso();
+  }
+}
+
 function lerHermes() {
   const db = hermes.abrir(CAMINHO_HERMES);
   if (!db) { sessoesHermes = []; return; }
@@ -180,6 +201,7 @@ lerHermes();
 coletarUso();
 setInterval(lerHermes, POLL_HERMES_MS);
 setInterval(coletarUso, COLETA_USO_MS);
+setInterval(verificarAtivacaoDiaria, 30 * 1000);
 // O heartbeat tambem re-publica quando so o tempo passou: o decaimento de
 // TERMINOU para LIVRE nao gera evento nenhum, e sem isto a tela ficaria em
 // TERMINOU ate o proximo hook.

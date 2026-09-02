@@ -112,6 +112,19 @@ pausado, use a variável `HB_SEM_USO=1` (ver abaixo) — ela só pré-liga o
 mesmo botão; `retomar-uso` sempre destrava, mesmo num daemon que subiu
 assim.
 
+### A janela de 5h sempre comeca as 4 da manha
+
+Todo dia, entre **00:30 e 4:00** (hora local da máquina), o daemon não faz
+nenhuma chamada de uso — nem a coleta automática de 5 em 5 minutos. Isso
+existe pra evitar que a própria coleta dispare a janela de 5h de madrugada,
+sem querer. Às **4:00 em ponto**, ele força uma coleta imediatamente (sem
+esperar o próximo ciclo de 5 min), pra abrir a janela sempre no mesmo
+horário. Ver `daemon/src/janela4h.js`.
+
+Isso é independente do botão de pausa manual acima — os dois podem valer ao
+mesmo tempo, e a pausa manual sempre vence (se você pausou, a coleta não
+roda nem fora da janela de bloqueio).
+
 ## Variáveis de ambiente
 
 Podem vir de uma variável de ambiente de verdade (`VAR=valor npm start`) ou
