@@ -23,7 +23,7 @@ const POLL_HERMES_MS = 2 * 1000;
 
 const CAMINHO_TOKEN = path.join(os.homedir(), '.claude', '.credentials.json');
 const CAMINHO_HERMES = process.env.HB_HERMES_DB ||
-  path.join(os.homedir(), 'AppData', 'Local', 'hermes', 'hermes-agent', 'state.db');
+  path.join(os.homedir(), 'AppData', 'Local', 'hermes', 'state.db');
 
 // Botao de pausa da coleta de uso: ela gasta cota real (1 token a cada 5 min)
 // para medir a cota, e nem todo mundo quer pagar esse preco pela barra de 5h.

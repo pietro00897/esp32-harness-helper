@@ -10,11 +10,11 @@ function banco() {
     CREATE TABLE sessions (
       id TEXT PRIMARY KEY, model TEXT, cwd TEXT, title TEXT,
       ended_at INTEGER, last_activity_at INTEGER,
-      context_tokens INTEGER, context_window INTEGER
+      input_tokens INTEGER, output_tokens INTEGER
     );
     CREATE TABLE messages (
       id INTEGER PRIMARY KEY, session_id TEXT, role TEXT,
-      finish_reason TEXT, tool_name TEXT, created_at INTEGER
+      finish_reason TEXT, tool_name TEXT, timestamp INTEGER
     );
   `);
   return db;
@@ -24,22 +24,22 @@ function sessao(db, over) {
   const s = Object.assign({
     id: 'h1', model: 'Hermes 4 70B', cwd: 'C:\\proj\\Esp32', title: 't',
     ended_at: null, last_activity_at: 1000,
-    context_tokens: 1200, context_window: 10000,
+    input_tokens: 800, output_tokens: 200,
   }, over);
   db.prepare(`INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?)`).run(
     s.id, s.model, s.cwd, s.title, s.ended_at, s.last_activity_at,
-    s.context_tokens, s.context_window);
+    s.input_tokens, s.output_tokens);
   return s;
 }
 
 function msg(db, over) {
   const m = Object.assign({
     id: null, session_id: 'h1', role: 'assistant',
-    finish_reason: 'stop', tool_name: null, created_at: 1000,
+    finish_reason: 'stop', tool_name: null, timestamp: 1000,
   }, over);
-  db.prepare(`INSERT INTO messages (session_id, role, finish_reason, tool_name, created_at)
+  db.prepare(`INSERT INTO messages (session_id, role, finish_reason, tool_name, timestamp)
               VALUES (?,?,?,?,?)`)
-    .run(m.session_id, m.role, m.finish_reason, m.tool_name, m.created_at);
+    .run(m.session_id, m.role, m.finish_reason, m.tool_name, m.timestamp);
 }
 
 test('sessao com finish_reason=stop e TERMINOU', () => {
@@ -56,7 +56,7 @@ test('sessao com finish_reason=stop e TERMINOU', () => {
 test('sessao com tool_name na ultima mensagem e TRABALHANDO', () => {
   const db = banco();
   sessao(db);
-  msg(db, { finish_reason: 'tool_calls', tool_name: 'shell', created_at: 1010 });
+  msg(db, { finish_reason: 'tool_calls', tool_name: 'shell', timestamp: 1010 });
   const s = sessoesDoBanco(db, 1010);
   assert.equal(s[0].estado, 'TRABALHANDO');
   assert.equal(s[0].tool, 'shell');
@@ -65,15 +65,15 @@ test('sessao com tool_name na ultima mensagem e TRABALHANDO', () => {
 test('a ultima mensagem manda, nao a primeira', () => {
   const db = banco();
   sessao(db);
-  msg(db, { finish_reason: 'tool_calls', tool_name: 'shell', created_at: 1000 });
-  msg(db, { finish_reason: 'stop', created_at: 1010 });
+  msg(db, { finish_reason: 'tool_calls', tool_name: 'shell', timestamp: 1000 });
+  msg(db, { finish_reason: 'stop', timestamp: 1010 });
   assert.equal(sessoesDoBanco(db, 1010)[0].estado, 'TERMINOU');
 });
 
 test('mensagem do usuario sem resposta ainda e TRABALHANDO', () => {
   const db = banco();
   sessao(db);
-  msg(db, { role: 'user', finish_reason: null, created_at: 1010 });
+  msg(db, { role: 'user', finish_reason: null, timestamp: 1010 });
   assert.equal(sessoesDoBanco(db, 1010)[0].estado, 'TRABALHANDO');
 });
 
@@ -92,19 +92,26 @@ test('sessao sem ended_at mas parada ha muito tempo nao entra', () => {
   assert.equal(sessoesDoBanco(db, 1000 + JANELA_ATIVA + 1).length, 0);
 });
 
-test('o percentual de contexto sai dos contadores de token', () => {
-  const db = banco();
-  sessao(db, { context_tokens: 3400, context_window: 10000 });
-  msg(db, {});
-  assert.equal(sessoesDoBanco(db, 1000)[0].contextPct, 34);
-});
-
-test('contexto e -1 quando a janela e desconhecida', () => {
+test('contexto e sempre -1: este schema do Hermes nao expoe tokens por sessao', () => {
   // -1 e o que o firmware espera para esconder a barra; 0 pintaria "0%".
   const db = banco();
-  sessao(db, { context_tokens: 3400, context_window: null });
+  sessao(db);
   msg(db, {});
   assert.equal(sessoesDoBanco(db, 1000)[0].contextPct, -1);
+});
+
+test('tokens soma input e output da sessao', () => {
+  const db = banco();
+  sessao(db, { input_tokens: 900000, output_tokens: 7981 });
+  msg(db, {});
+  assert.equal(sessoesDoBanco(db, 1000)[0].tokens, 907981);
+});
+
+test('tokens vira 0 quando os contadores sao nulos, nao NaN', () => {
+  const db = banco();
+  sessao(db, { input_tokens: null, output_tokens: null });
+  msg(db, {});
+  assert.equal(sessoesDoBanco(db, 1000)[0].tokens, 0);
 });
 
 test('sessao sem mensagem nenhuma e LIVRE', () => {

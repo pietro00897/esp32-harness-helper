@@ -5,7 +5,17 @@ const { DatabaseSync } = require('node:sqlite');
 // `last_activity_at` mais velho que isto conta como sessao morta, mesmo com
 // `ended_at IS NULL`: existem sessoes antigas que nunca foram fechadas, e so o
 // primeiro criterio deixaria todas elas "abertas" para sempre.
-const JANELA_ATIVA = 300;
+//
+// 6 horas, nao 300s: os 300s eram pensados pra decisao fina de estado (ver
+// SEM_EVENTOS em estado.js, que ja cuida de "silencio demais = DESCONECTADO"
+// pro caso de estar mesmo trabalhando). Aqui em cima e' so o corte grosso de
+// "essa sessao ainda existe?" -- com 300s, deixar o Hermes aberto e parado
+// por mais de 5 min (o caso normal de "abri e fui fazer outra coisa") ja
+// derrubava a sessao inteira da consulta, e o cartao mostrava DESCONECTADO
+// (sem dado nenhum) em vez de LIVRE (sabemos que esta ocioso). 6h cobre um
+// dia de trabalho parado e ainda descarta as sessoes zumbi de dias atras que
+// nunca setaram ended_at.
+const JANELA_ATIVA = 6 * 3600;
 
 // Abre em somente-leitura: o banco e do Hermes, e o daemon nao tem nada que
 // escrever nele nem que segurar lock nele.
@@ -29,32 +39,42 @@ function estadoDaMensagem(m) {
 
 function sessoesDoBanco(db, agora) {
   const linhas = db.prepare(
-    `SELECT id, model, cwd, last_activity_at, context_tokens, context_window
+    `SELECT id, model, cwd, last_activity_at, input_tokens, output_tokens
        FROM sessions
       WHERE ended_at IS NULL AND last_activity_at > ?`
   ).all(agora - JANELA_ATIVA);
 
   const ultima = db.prepare(
-    `SELECT role, finish_reason, tool_name, created_at
+    `SELECT role, finish_reason, tool_name, timestamp
        FROM messages WHERE session_id = ?
-      ORDER BY created_at DESC, id DESC LIMIT 1`
+      ORDER BY timestamp DESC, id DESC LIMIT 1`
   );
 
   return linhas.map((l) => {
     const m = ultima.get(l.id);
-    const janela = Number(l.context_window);
-    const usados = Number(l.context_tokens);
     return {
       id: l.id,
       estado: estadoDaMensagem(m),
-      desde: Number(m ? m.created_at : l.last_activity_at),
-      ultimoEvento: Number(l.last_activity_at),
+      // Math.floor: o Hermes guarda epoch com fracao de microssegundos
+      // (REAL do SQLite), mas o resto do protocolo (claude.js, o firmware)
+      // trata "since" como segundos inteiros. Mandar a fracao pro ESP32 e o
+      // JSON virar "1788303167.434933" e o que fazia o cronometro mostrar
+      // "496751h" na tela -- o parse de ponto flutuante do lado de la nao
+      // e o combinado com um campo uint32_t.
+      desde: Math.floor(m ? m.timestamp : l.last_activity_at),
+      ultimoEvento: Math.floor(l.last_activity_at),
       tool: (m && m.tool_name) || '',
       project: l.cwd ? path.basename(l.cwd) : '',
       model: l.model || '',
-      // -1, nao 0: e o sentinela que o firmware usa para esconder a barra.
-      contextPct: (janela > 0 && Number.isFinite(usados))
-        ? Math.round((usados / janela) * 100) : -1,
+      // -1: sentinela que o firmware usa para esconder a barra. Este schema
+      // do Hermes nao expoe tokens de contexto por sessao (so totais de
+      // input/output acumulados), entao nao ha como calcular percentual real.
+      contextPct: -1,
+      // Total acumulado (nao "contexto atual"): e o mais proximo de uso real
+      // que este schema oferece. cache_read/write ficam de fora de proposito
+      // -- sao muito maiores que input/output e dominariam o numero, que
+      // deixaria de refletir a conversa e passaria a refletir so o cache.
+      tokens: Number(l.input_tokens || 0) + Number(l.output_tokens || 0),
       message: '',
     };
   });
