@@ -15,7 +15,7 @@ struct Tema {
   uint16_t texto;
   uint16_t textoFraco;
   uint16_t acento;   // cor da marca, usada na faixa do titulo
-  const char* nome;
+  const char* nome;  // so o rotulo de emergencia: o nome bom vem do daemon
 };
 
 // Claude: coral sobre fundo escuro quente. A paleta da marca e coral/creme,
@@ -40,6 +40,46 @@ inline const Tema& temaHermes() {
       rgb565(0xD4, 0xAF, 0x37),  // dourado
       "HERMES"};
   return t;
+}
+
+// Antigravity: violeta sobre indigo profundo. Escolhido para nao colidir com
+// o coral do Claude nem com o dourado do Hermes -- num relance, a cor da
+// faixa precisa dizer de quem e a tela antes de voce ler o nome.
+inline const Tema& temaAntigravity() {
+  static const Tema t{
+      rgb565(0x12, 0x10, 0x24),  // indigo quase preto
+      rgb565(0xEC, 0xEA, 0xF8),  // branco levemente violeta
+      rgb565(0xA5, 0x9F, 0xC4),  // violeta acinzentado
+      rgb565(0x8B, 0x7C, 0xF6),  // violeta
+      "ANTIGRAVITY"};
+  return t;
+}
+
+// Harness desconhecida: uma paleta neutra por indice, para que um agente novo
+// no daemon ja apareca com identidade propria sem precisar de firmware novo.
+// So a cor de acento muda; fundo e textos seguem o padrao escuro das outras.
+inline const Tema& temaGenerico(uint8_t idx) {
+  static const Tema t0{rgb565(0x14, 0x1A, 0x1A), rgb565(0xE8, 0xF0, 0xEE),
+                       rgb565(0x9A, 0xAC, 0xA8), rgb565(0x2D, 0xD4, 0xBF), "AGENTE"};
+  static const Tema t1{rgb565(0x1C, 0x13, 0x1B), rgb565(0xF2, 0xE9, 0xF0),
+                       rgb565(0xBB, 0x9F, 0xB4), rgb565(0xE8, 0x79, 0xC8), "AGENTE"};
+  static const Tema t2{rgb565(0x1A, 0x18, 0x10), rgb565(0xF0, 0xEE, 0xE0),
+                       rgb565(0xB4, 0xAE, 0x92), rgb565(0xA3, 0xC7, 0x3C), "AGENTE"};
+  switch (idx % 3) {
+    case 0:  return t0;
+    case 1:  return t1;
+    default: return t2;
+  }
+}
+
+// O tema sai do `id` do agente, nao da posicao dele na lista: reordenar os
+// agentes no daemon nao pode trocar as cores de lugar. `idx` so serve de
+// desempate para ids que o firmware nao conhece.
+inline const Tema& temaDoAgente(const std::string& id, uint8_t idx) {
+  if (id == "claude")      return temaClaude();
+  if (id == "hermes")      return temaHermes();
+  if (id == "antigravity") return temaAntigravity();
+  return temaGenerico(idx);
 }
 
 inline uint16_t corDeEstado(State s) {

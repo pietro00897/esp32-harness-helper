@@ -1,5 +1,6 @@
 #include "ui.h"
 
+#include "botoes.h"
 #include "config.h"
 #include "format.h"
 #include "theme.h"
@@ -33,6 +34,21 @@ void desenharDiagnostico(TFT_eSPI& tft, const char* ssid, const char* ip,
 
     tft.setTextColor(hb::rgb565(0x88, 0x88, 0x88), TFT_BLACK);
     tft.drawString("toque longo para voltar", 10, 290, 2);
+
+    // Botao de recalibrar. So no bloco `completo`: e' estatico, e repintar a
+    // cada quadro faria a tela piscar a 10 fps, o mesmo motivo de todo o
+    // resto desta tela so ser desenhado uma vez. O retangulo vem de
+    // hb::kBotaoRecalibrar (helpbuddy_core/botoes.h) para que o desenho e o
+    // teste de acerto no Router nao possam divergir.
+    const hb::Retangulo& b = hb::kBotaoRecalibrar;
+    tft.fillRoundRect(b.x, b.y, b.w, b.h, 6, hb::rgb565(0x1c, 0x30, 0x3c));
+    tft.drawRoundRect(b.x, b.y, b.w, b.h, 6, TFT_CYAN);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_CYAN, hb::rgb565(0x1c, 0x30, 0x3c));
+    tft.drawString("RECALIBRAR TOQUE", b.x + b.w / 2, b.y + 20, 2);
+    tft.setTextColor(hb::rgb565(0x88, 0x88, 0x88), hb::rgb565(0x1c, 0x30, 0x3c));
+    tft.drawString("toque aqui dentro", b.x + b.w / 2, b.y + 40, 2);
+    tft.setTextDatum(TL_DATUM);
   }
 
   tft.setTextPadding(HB_LARGURA - 20);

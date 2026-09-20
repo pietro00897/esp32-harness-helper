@@ -54,6 +54,15 @@ class DetectorGesto {
     return Gesto::NENHUM;
   }
 
+  // Onde o dedo estava na ultima amostra em que havia dedo. Valida no quadro
+  // em que alimentar() devolve TOQUE: e' a posicao imediatamente antes de
+  // soltar, que e' o que um alvo de toque (ex.: o botao de recalibrar do
+  // diagnostico) precisa saber. Os gestos em si nunca dependem de posicao
+  // absoluta -- so de deslocamento -- entao isto existe exclusivamente para
+  // quem desenha botoes.
+  int16_t toqueX() const { return xUlt_; }
+  int16_t toqueY() const { return yUlt_; }
+
  private:
   bool ativo_ = false;
   bool longoDisparado_ = false;

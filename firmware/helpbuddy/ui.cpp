@@ -1,28 +1,29 @@
 #include "ui.h"
 
+#include "botoes.h"
 #include "config.h"
 #include "theme.h"
 
 namespace ui {
 
-// Acento da tela para a qual estamos indo, usado pelo wipe: o coral e o
-// dourado sao a marca de cada agente, entao a transicao precisa varrer com a
-// cor de destino, nao sempre a do Claude.
-static uint16_t acentoDaTela(hb::Tela t) {
-  return (t == hb::Tela::HERMES) ? hb::temaHermes().acento : hb::temaClaude().acento;
+// O tema da tela atual. Numa tela de agente e o tema dele; na "Todos" (e na
+// lista vazia) cai no primeiro agente, que e quem pinta o topo da tela. Usado
+// pelo wipe e pela borda de alerta, que precisam da cor certa de fundo para
+// apagar o que desenharam.
+const hb::Tema& Router::temaAtual(const hb::AppState& s) const {
+  const uint8_t i = (tela_ < s.n) ? tela_ : 0;
+  if (s.n == 0) return hb::temaGenerico(0);
+  return hb::temaDoAgente(s.agentes[i].id, i);
 }
 
-// Fundo da tela atual, usado para apagar a borda de alerta (fase apagada do
-// pulso e repintura na borda de descida). AMBOS mistura os dois temas, mas
-// o alerta so pode vir do Claude (Hermes nao tem NEEDS_YOU - ver
-// hb::deveAutoNavegar), entao o fundo do Claude e a aproximacao certa ali.
-static uint16_t fundoDaTela(hb::Tela t) {
-  return (t == hb::Tela::HERMES) ? hb::temaHermes().fundo : hb::temaClaude().fundo;
-}
-
-void Router::ir(hb::Tela destino, int direcao) {
+void Router::ir(uint8_t destino, int direcao, const hb::AppState& s) {
   if (destino == tela_) return;
-  wipe(destino, direcao);
+  // A cor do wipe e a do DESTINO: e ela que diz para onde voce esta indo
+  // antes mesmo da tela nova aparecer.
+  const uint8_t i = (destino < s.n) ? destino : 0;
+  const uint16_t cor = (s.n == 0) ? hb::temaGenerico(0).acento
+                                  : hb::temaDoAgente(s.agentes[i].id, i).acento;
+  wipe(cor, direcao);
   tela_ = destino;
   precisaCompleto_ = true;
 }
@@ -31,16 +32,12 @@ void Router::ir(hb::Tela destino, int direcao) {
 // tela. Passo fino (8px, 30 fatias) com um atraso pequeno entre elas: sem o
 // atraso o loop terminava em ~15ms, rapido demais pro olho perceber
 // movimento -- parecia um pisca, nao uma transicao. ~90ms no total e
-// perceptivel sem atrapalhar quem esta navegando rapido entre as 3 telas.
+// perceptivel sem atrapalhar quem esta navegando rapido entre as telas.
 //
 // direcao >= 0 e' SWIPE_ESQ (dedo andou pra esquerda, tela avanca): a barra
 // tem que varrer no MESMO sentido que o dedo -- da direita pra esquerda --
-// senao a transicao parece andar contra o gesto que a disparou. Por isso o
-// loop de direcao>=0 comeca em HB_LARGURA e desce, nao o contrario: antes
-// disto a barra visualmente ia na direcao errada (so ficou perceptivel
-// depois de desacelerar o wipe; a 15ms ninguem notava o sentido).
-void Router::wipe(hb::Tela destino, int direcao) {
-  const uint16_t cor = acentoDaTela(destino);
+// senao a transicao parece andar contra o gesto que a disparou.
+void Router::wipe(uint16_t cor, int direcao) {
   const int passo = 8;
   const int atrasoMs = 3;
   if (direcao >= 0) {
@@ -56,30 +53,39 @@ void Router::wipe(hb::Tela destino, int direcao) {
   }
 }
 
-void Router::processar(hb::Gesto g, const hb::AppState& s) {
-  const bool autoNavegou = hb::deveAutoNavegar(claudeAnterior_, s.claude.state);
-  const hb::Tela destino = hb::resolverTela(tela_, g, claudeAnterior_, s.claude.state);
-  claudeAnterior_ = s.claude.state;
-  // Hermes nao tem estado NEEDS_YOU no protocolo, entao nunca dispara
-  // auto-navegacao: nao ha nada equivalente a rastrear do lado dele.
+void Router::processar(hb::Gesto g, const hb::AppState& s, int16_t toqueX, int16_t toqueY) {
+  // Qualquer agente pode chamar agora, nao so o Claude: quem entrar em
+  // NEEDS_YOU neste quadro ganha a tela.
+  const int chamando = hb::agenteChamando(s, anteriores_, hb::kMaxAgentes);
+  const uint8_t nTelas = hb::totalDeTelas(s.n);
+  const uint8_t destino = hb::resolverTela(tela_, g, chamando, nTelas);
+  for (uint8_t i = 0; i < hb::kMaxAgentes; i++) {
+    anteriores_[i] = (i < s.n) ? s.agentes[i].state : hb::State::DISCONNECTED;
+  }
 
   // Auto-navegacao vence o gesto (hb::resolverTela ja decidiu o destino
-  // acima): se o Claude chama, o buddy vai ate ele e descarta qualquer
-  // gesto chegado no mesmo quadro. Sem isso, um swipe recebido no mesmo
-  // instante navegaria para longe da tela que acabou de ser forcada, e o
-  // alerta que causou o salto nunca seria visto.
-  if (autoNavegou) {
-    ir(destino, +1);
+  // acima): se alguem chama, o buddy vai ate ele e descarta qualquer gesto
+  // chegado no mesmo quadro. Sem isso, um swipe recebido no mesmo instante
+  // navegaria para longe da tela que acabou de ser forcada, e o alerta que
+  // causou o salto nunca seria visto.
+  if (chamando >= 0) {
+    ir(destino, +1, s);
     alertaReconhecido_ = false;
     return;
   }
 
   if (g == hb::Gesto::SWIPE_ESQ) {
-    ir(destino, +1);
+    ir(destino, +1, s);
   } else if (g == hb::Gesto::SWIPE_DIR) {
-    ir(destino, -1);
+    ir(destino, -1, s);
   } else if (g == hb::Gesto::TOQUE) {
-    alertaReconhecido_ = true;
+    // No diagnostico o toque e' do botao de recalibrar, nao de reconhecer
+    // alerta: aquela tela nao mostra alerta nenhum para reconhecer.
+    if (diagnostico_ && hb::dentroDoRetangulo(hb::kBotaoRecalibrar, toqueX, toqueY)) {
+      pedidoRecalibrar_ = true;
+    } else {
+      alertaReconhecido_ = true;
+    }
   } else if (g == hb::Gesto::TOQUE_LONGO) {
     diagnostico_ = !diagnostico_;
     precisaCompleto_ = true;
@@ -89,27 +95,58 @@ void Router::processar(hb::Gesto g, const hb::AppState& s) {
 void Router::desenhar(const hb::AppState& s, uint32_t agoraEpoch, uint32_t ms) {
   const bool completo = precisaCompleto_;
   precisaCompleto_ = false;
-  if (diagnostico_) { desenharDiagnostico(tft_, ssid_, ip_, ms / 1000, s.conectado, completo); return; }
-  switch (tela_) {
-    case hb::Tela::CLAUDE: desenharClaude(tft_, s, agoraEpoch, ms, completo); break;
-    case hb::Tela::HERMES: desenharHermes(tft_, s, agoraEpoch, ms, completo); break;
-    case hb::Tela::AMBOS:  desenharAmbos(tft_, s, agoraEpoch, ms, completo);  break;
+  if (diagnostico_) {
+    desenharDiagnostico(tft_, ssid_, ip_, ms / 1000, s.conectado, completo);
+    return;
   }
-  desenharPontos();
+
+  const uint8_t nTelas = hb::totalDeTelas(s.n);
+  // A lista pode encolher entre um quadro e outro (o daemon deixou de mandar
+  // um agente): sem isto a tela ficaria apontando para um indice que nao
+  // existe mais e desenharia lixo.
+  if (tela_ >= nTelas) { tela_ = 0; precisaCompleto_ = true; }
+
+  if (s.n == 0) {
+    // Nenhum agente configurado no daemon. Nao e "sem conexao" (isso e
+    // estado de agente); e nao ha o que mostrar.
+    if (completo) {
+      const hb::Tema& t = hb::temaGenerico(0);
+      tft_.fillScreen(t.fundo);
+      tft_.setTextDatum(MC_DATUM);
+      tft_.setTextColor(t.textoFraco, t.fundo);
+      tft_.drawString("nenhum agente", HB_LARGURA / 2, HB_ALTURA / 2, 2);
+      tft_.setTextDatum(TL_DATUM);
+    }
+    return;
+  }
+
+  if (hb::telaEhTodos(tela_, s.n)) {
+    desenharTodos(tft_, s, agoraEpoch, ms, completo);
+  } else {
+    desenharAgente(tft_, s.agentes[tela_],
+                   hb::temaDoAgente(s.agentes[tela_].id, tela_),
+                   agoraEpoch, ms, completo);
+  }
+  desenharPontos(nTelas);
   // Sempre chamada, mesmo com o alerta reconhecido: desenharBordaAlerta e'
   // quem decide se ha algo para desenhar ou para apagar (borda de descida).
   desenharBordaAlerta(s, ms);
 }
 
-void Router::desenharPontos() {
-  // y = HB_ALTURA - 7 = 313, raio 3 -> ocupa as linhas 310-316. A tela do
-  // Claude desenha o modelo em y=292 (fonte 2, 16px -> linhas 292-307), que
-  // termina antes de 310: sem essa folga o texto do modelo (padding de
-  // largura quase total) apagava os pontos a cada quadro. Ver screen_claude.cpp.
+void Router::desenharPontos(uint8_t nTelas) {
+  // y = HB_ALTURA - 7 = 313, raio 3 -> ocupa as linhas 310-316. A tela de
+  // agente desenha a contagem de reset em y=282 (fonte 2, 16px -> linhas
+  // 282-298), que termina antes de 310: sem essa folga o texto apagava os
+  // pontos a cada quadro.
+  //
+  // Com um agente so nao ha para onde navegar, e um ponto solitario seria
+  // ruido: nada e desenhado.
+  if (nTelas <= 1) return;
   const int y = HB_ALTURA - 7;
-  for (int i = 0; i < 3; i++) {
-    const int x = HB_LARGURA / 2 - 16 + i * 16;
-    tft_.fillCircle(x, y, 3, (i == (int)tela_) ? TFT_WHITE : hb::rgb565(0x44, 0x44, 0x44));
+  const int largura = (nTelas - 1) * 16;
+  for (uint8_t i = 0; i < nTelas; i++) {
+    const int x = HB_LARGURA / 2 - largura / 2 + i * 16;
+    tft_.fillCircle(x, y, 3, (i == tela_) ? TFT_WHITE : hb::rgb565(0x44, 0x44, 0x44));
   }
 }
 
@@ -120,10 +157,12 @@ void Router::desenharPontos() {
 // congelam na ultima cor desenhada ate a proxima troca de tela forcar um
 // repaint completo.
 void Router::desenharBordaAlerta(const hb::AppState& s, uint32_t ms) {
-  const bool chamando = (s.claude.state == hb::State::NEEDS_YOU) ||
-                        (s.hermes.state == hb::State::NEEDS_YOU);
+  bool chamando = false;
+  for (uint8_t i = 0; i < s.n; i++) {
+    if (s.agentes[i].state == hb::State::NEEDS_YOU) { chamando = true; break; }
+  }
   const bool ativo = chamando && !alertaReconhecido_;
-  const uint16_t fundo = fundoDaTela(tela_);
+  const uint16_t fundo = temaAtual(s).fundo;
 
   if (!ativo) {
     if (bordaVisivelAnterior_) {
@@ -136,9 +175,8 @@ void Router::desenharBordaAlerta(const hb::AppState& s, uint32_t ms) {
 
   const uint16_t periodo = hb::pulsoDoEstado(hb::State::NEEDS_YOU);
   const bool aceso = ((ms % periodo) < periodo / 2);
-  // Fase apagada usa o fundo do TEMA ATUAL, nao uma constante do Claude:
-  // sem isso, na tela do Hermes o pulso alternava ambar contra o quase-preto
-  // quente do Claude por cima do azul profundo do Hermes.
+  // Fase apagada usa o fundo do TEMA ATUAL, nao uma constante: sem isso, na
+  // tela de um agente o pulso alternaria ambar contra o fundo de outro.
   const uint16_t cor = aceso ? hb::corDeEstado(hb::State::NEEDS_YOU) : fundo;
   for (int i = 0; i < 3; i++)
     tft_.drawRect(i, i, HB_LARGURA - 2 * i, HB_ALTURA - 2 * i, cor);

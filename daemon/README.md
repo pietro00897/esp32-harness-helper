@@ -58,6 +58,28 @@ npm test
 | Hooks do Claude | `POST /event` em localhost | estado, ferramenta, projeto |
 | `api.anthropic.com` | cabeçalhos de rate limit, a cada 5 min | barra de uso |
 | `state.db` do Hermes | polling de SQLite, a cada 2 s | estado do Hermes |
+| `conversation_summaries.db` do Antigravity | polling de SQLite, a cada 2 s | estado do Antigravity |
+
+### Acrescentar outra harness
+
+Os agentes são uma **lista**, não campos fixos. Para somar mais uma:
+
+1. Escreva um módulo que exponha `abrir(caminho)` e `sessoesDoBanco(db, agora)`
+   devolvendo sessões no mesmo formato (veja `src/hermes.js` e
+   `src/antigravity.js`, que são os dois exemplos), ou alimente o estado por
+   outro caminho qualquer.
+2. Acrescente uma linha ao vetor `AGENTES` em `src/principal.js`.
+
+Nada no protocolo nem no firmware precisa saber o nome dela. A ordem do vetor
+é a ordem das telas no ESP32, e o `id` é o que escolhe tema e mascote lá —
+harness desconhecida ganha um distintivo com a inicial e uma cor neutra, sem
+precisar de firmware novo. O teto é 4 agentes (`MAX_AGENTES` em
+`src/protocolo.js`, igual ao `kMaxAgentes` do firmware).
+
+O Antigravity não tem hooks (é um fork do VS Code), então é polling do banco
+dele. Medido: o banco atualiza ao vivo, ~2 s depois de o agente começar. Ele
+não expõe nenhum estado de "esperando aprovação", então o cartão dele nunca
+mostra `PRECISA DE VOCÊ` — só Claude Code produz esse estado.
 
 A chamada à API gasta um pouquinho da sua cota para medir a sua cota: um
 request de 1 token a cada 5 minutos, 288 por dia. Não há como medir sem
@@ -135,6 +157,8 @@ se as duas estiverem definidas.
   uso quando o token OAuth não está disponível. Ver "De onde vem a
   credencial da barra de uso" acima antes de configurar.
 - `HB_HERMES_DB` — caminho do `state.db` do Hermes, se não estiver no padrão.
+- `HB_ANTIGRAVITY_DB` — caminho do `conversation_summaries.db` do Antigravity,
+  se não estiver no padrão (`~/.gemini/antigravity/`).
 - `HB_SEM_USO=1` — sobe o daemon já com a coleta de uso pausada (o mesmo
   botão de `npm run pausar-uso`, só que ligado desde o boot).
 - `HB_SETTINGS` — caminho do `settings.json` que `instalar.js` deve editar,

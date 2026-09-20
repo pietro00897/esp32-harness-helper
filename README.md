@@ -1,15 +1,22 @@
 # ESP32 Help Buddy
 
-Um mascote de mesa que mostra, numa telinha ligada a um ESP32, o que o **Claude
-Code** e o **Hermes Agent** estão fazendo no seu PC: trabalhando, esperando
-você, terminou ou livre — além da barra da janela de 5 h de uso do Claude.
+Um mascote de mesa que mostra, numa telinha ligada a um ESP32, o que os seus
+agentes de código estão fazendo no PC: trabalhando, esperando você, terminou
+ou livre — além da barra da janela de 5 h de uso do Claude.
+
+Hoje vêm três de fábrica: **Claude Code**, **Hermes Agent** e **Antigravity**.
+Acrescentar outra harness é uma linha no daemon — o firmware não conhece
+nenhuma delas pelo nome (veja [`daemon/README.md`](daemon/README.md)).
 
 ```
 ┌──────────────┐  hooks (HTTP)   ┌──────────────────────┐  WebSocket   ┌──────────────┐
 │ Claude Code  │ ──────────────▶ │                      │ ───────────▶ │              │
-└──────────────┘                 │   daemon Node (PC)   │   (WiFi)     │  ESP32 + TFT │
-┌──────────────┐  lê state.db    │                      │              │   (mascote)  │
-│ Hermes Agent │ ──────────────▶ │  porta 8787          │              └──────────────┘
+└──────────────┘                 │                      │   (WiFi)     │  ESP32 + TFT │
+┌──────────────┐  lê state.db    │   daemon Node (PC)   │              │   (mascote)  │
+│ Hermes Agent │ ──────────────▶ │                      │              └──────────────┘
+└──────────────┘                 │  porta 8787          │
+┌──────────────┐  lê o SQLite    │                      │
+│ Antigravity  │ ──────────────▶ │                      │
 └──────────────┘                 └──────────┬───────────┘
                                             │ 1 request de 1 token a cada 5 min
                                             ▼
@@ -179,7 +186,13 @@ Toque no **centro de cada uma**, com o dedo (ou a ponta de uma caneta
 capacitiva/plástico), sem pressa. Aparece "Calibrado e salvo". Resete a placa
 uma vez para confirmar que a calibração **não** reaparece.
 
-Quer refazer (toque impreciso)? Apague só a partição de calibração e reinicie:
+Quer refazer (toque impreciso)? O caminho normal é pelo próprio aparelho:
+**toque longo (2 s) → botão "RECALIBRAR TOQUE"**. Não precisa de PC nem
+reiniciar.
+
+Se a calibração estiver tão ruim que você não consegue nem acertar o botão
+(eixos invertidos, por exemplo), apague a partição de calibração pelo PC e
+reinicie:
 
 ```bash
 python -m esptool --chip esp32 --port COM13 erase-region 0x9000 0x5000
@@ -285,13 +298,20 @@ Logs em `daemon/daemon.out.log` e `daemon/daemon.err.log`. Desfazer:
 
 ### As telas (deslize o dedo para os lados)
 
+Uma tela cheia por agente, mais uma **"Todos"** no fim com todos empilhados em
+cartões compactos. Com os três de fábrica são 4 telas; os pontinhos no rodapé
+indicam onde você está.
+
 | Tela | Mostra |
 |---|---|
-| **Claude** | mascote animado, estado, cronômetro, ferramenta em uso, projeto, nº de sessões e a **barra de 5 h** com o horário de reset |
-| **Hermes** | cavaleiro, estado, cronômetro, modelo (na faixa do topo) e tokens acumulados da sessão |
-| **Ambos** | os dois cartões empilhados; a barra de 5 h do Claude aparece com a porcentagem |
+| **Claude** | Clawd animado, estado, cronômetro, ferramenta, projeto, nº de sessões e a **barra de 5 h** com o horário de reset |
+| **Hermes** | o cavaleiro, estado, cronômetro, modelo e tokens acumulados da sessão |
+| **Antigravity** | distintivo com a inicial, estado, cronômetro, sub-agente em uso (`qa_specialist`…) e projeto |
+| **Todos** | um cartão compacto por agente; a altura de cada um se ajusta a quantos existem |
 
-Os três pontinhos no rodapé indicam em qual tela você está.
+Cada agente tem cor própria (coral, dourado, violeta). Uma harness que o
+firmware não conheça ganha um distintivo com a inicial e uma cor neutra — não
+empresta o mascote de outro.
 
 ### Os estados
 
@@ -308,6 +328,7 @@ Os três pontinhos no rodapé indicam em qual tela você está.
 - **Deslizar** esquerda/direita — troca de tela (uns 40 px já bastam, de qualquer ponto da tela)
 - **Toque** — reconhece o alerta "precisa de você"
 - **Toque longo (2 s)** — abre/fecha a **tela de diagnóstico** (SSID, IP, uptime, conectado ou não). É a primeira coisa a olhar quando algo não conecta.
+- **Botão "RECALIBRAR TOQUE"** — dentro do diagnóstico. Refaz a calibração das quatro miras na hora e já aplica, sem reiniciar e sem PC.
 
 ### A janela de 5 h sempre começa às 4 h
 
@@ -332,7 +353,8 @@ Comece **sempre** pela tela de diagnóstico (toque longo de 2 s).
 | Barra de 5 h em "uso indisponível" | sem token, token expirado, ou dentro da janela 00:30–04:00 | veja 4.2; `daemon/daemon.err.log` mostra "credencial invalida ou expirada" |
 | Barra de 5 h "travada" num valor velho | (versões antigas) token expirou | atualize o daemon; gere novo token com `claude setup-token` |
 | Card do Hermes em "sem conexão" | o app não está aberto, ou o caminho do banco mudou | o daemon lê `%LOCALAPPDATA%\hermes\state.db`; se estiver em outro lugar, defina a variável `HB_HERMES_DB` |
-| Toque impreciso / precisa apertar forte | calibração ruim | refaça a calibração (3.5) |
+| Card do Antigravity em "sem conexão" | nada rodou nele nas últimas 48 h, ou o caminho mudou | o daemon lê `~/.gemini/antigravity/conversation_summaries.db`; senão, `HB_ANTIGRAVITY_DB` |
+| Toque impreciso / precisa apertar forte | calibração ruim | toque longo → botão "RECALIBRAR TOQUE" (3.5) |
 | Tela em branco / cores estranhas | fiação ou `SPI_FREQUENCY` alto demais | confira a tabela da seção 2 |
 
 ### Variáveis de ambiente do daemon
@@ -368,13 +390,23 @@ depois de você regravar o `helpbuddy`.
 
 ```
 firmware/
-  helpbuddy/            sketch principal (telas, rede, touch, animações)
-  libraries/helpbuddy_core/   lógica pura e testável (estado, protocolo, gestos)
+  helpbuddy/            sketch principal
+    arte.cpp              mascotes: sprites, animações e o distintivo genérico
+    screen_agente.cpp     tela cheia de UM agente (serve para todos)
+    screen_todos.cpp      todos empilhados em cartões compactos
+    screen_diag.cpp       diagnóstico + botão de recalibrar
+    ui.cpp                Router: navegação, wipe, borda de alerta
+    net.cpp · touchcal.cpp  WiFi/WebSocket e calibração do toque
+  libraries/helpbuddy_core/   lógica pura e testável, sem nada de hardware
+    agent_state.h         lista de agentes, decaimento, timeout, navegação
+    protocol.h            parse do JSON do daemon
+    theme.h · format.h · gesture.h · botoes.h
   test_logic/           suíte de lógica que roda no ESP32
   tools/                conversores de assets (GIF/Lottie → grade de pixels)
   build.sh · test.sh    compilar/gravar e testar
 daemon/
-  src/                  estado, claude, hermes, uso, protocolo, servidor, janela4h…
+  src/                  estado, claude, hermes, antigravity, uso, protocolo,
+                        servidor, janela4h…
   test/                 testes (node:test)
   instalar.js           instala/remove os hooks do Claude Code
   bandeja.ps1           ícone de bandeja + vigia do daemon
@@ -390,6 +422,8 @@ Leitura adicional: [`daemon/README.md`](daemon/README.md) (detalhes do daemon),
 ## 9. Limitações conhecidas
 
 - **Contexto (`ctx %`) do Claude não aparece:** o payload dos hooks não traz o contexto usado. O Hermes mostra tokens acumulados da sessão (o banco dele também não guarda a janela de contexto).
+- **Só o Claude Code mostra "PRECISA DE VOCÊ":** nem o Hermes nem o Antigravity expõem um estado de "esperando aprovação" nos dados que dá para ler, então a borda âmbar nunca pulsa por eles. Não é uma escolha de design: é o que existe na fonte.
+- **O Antigravity não mostra modelo nem tokens:** o resumo de conversa dele não guarda nenhum dos dois.
 - **Backlight sem controle:** o pino `LED` da tela está fixo no `3V3`. Controlar o brilho por PWM (`D26`) depende de um teste de bancada ainda não feito.
 - **Rede local sem autenticação:** o daemon escuta em todas as interfaces na porta 8787 e aceita conexões de qualquer dispositivo da sua rede local. Use só em rede de casa/confiável.
 - **Windows-only:** o instalador de autostart, a bandeja e os caminhos do Hermes assumem Windows.

@@ -11,6 +11,7 @@ env.carregar(path.join(__dirname, '..', '.env'));
 const { agregar } = require('./estado.js');
 const { Claude } = require('./claude.js');
 const hermes = require('./hermes.js');
+const antigravity = require('./antigravity.js');
 const { lerToken, coletar, coletarComApiKey, TokenExpirado } = require('./uso.js');
 const { montar } = require('./protocolo.js');
 const servidorMod = require('./servidor.js');
@@ -25,6 +26,8 @@ const POLL_HERMES_MS = 2 * 1000;
 const CAMINHO_TOKEN = path.join(os.homedir(), '.claude', '.credentials.json');
 const CAMINHO_HERMES = process.env.HB_HERMES_DB ||
   path.join(os.homedir(), 'AppData', 'Local', 'hermes', 'state.db');
+const CAMINHO_ANTIGRAVITY = process.env.HB_ANTIGRAVITY_DB ||
+  path.join(os.homedir(), '.gemini', 'antigravity', 'conversation_summaries.db');
 
 // Botao de pausa da coleta de uso: ela gasta cota real (1 token a cada 5 min)
 // para medir a cota, e nem todo mundo quer pagar esse preco pela barra de 5h.
@@ -41,30 +44,48 @@ const agora = () => Math.floor(Date.now() / 1000);
 
 const claude = new Claude();
 let sessoesHermes = [];
+let sessoesAntigravity = [];
 let uso = null;
 let tokenMorto = false;
 
-// Instante em que cada agente ficou sem sessao nenhuma. Guardado aqui porque
-// `agregar` e pura: sem esta memoria o `since` do estado vazio andaria a cada
-// chamada, o deduplicador nunca economizaria envio, e o cronometro da tela
-// ficaria preso em "0s".
-const vazioDesde = { claude: 0, hermes: 0 };
+// O registro de agentes. A ORDEM daqui e a ordem das telas no ESP32 (deslizar
+// para o lado anda nesta lista), e `id` e o que o firmware usa para escolher
+// tema e mascote -- mudar um id troca a identidade visual do agente.
+//
+// Acrescentar uma harness nova e acrescentar uma linha aqui mais um modulo que
+// devolva sessoes no mesmo formato (ver hermes.js/antigravity.js): nada no
+// protocolo nem no firmware precisa saber o nome dela.
+const AGENTES = [
+  { id: 'claude', nome: 'CLAUDE', sessoes: (t) => claude.sessoes(t), uso: () => uso },
+  { id: 'hermes', nome: 'HERMES', sessoes: () => sessoesHermes },
+  { id: 'antigravity', nome: 'ANTIGRAVITY', sessoes: () => sessoesAntigravity },
+];
 
-function agregarAgente(nome, sessoes, t) {
+// Instante em que cada agente ficou sem sessao nenhuma, por id. Guardado aqui
+// porque `agregar` e pura: sem esta memoria o `since` do estado vazio andaria a
+// cada chamada, o deduplicador nunca economizaria envio, e o cronometro da tela
+// ficaria preso em "0s".
+const vazioDesde = {};
+
+function agregarAgente(id, sessoes, t) {
   if (!sessoes.length) {
-    if (!vazioDesde[nome]) vazioDesde[nome] = t;
-    return agregar(sessoes, t, vazioDesde[nome]);
+    if (!vazioDesde[id]) vazioDesde[id] = t;
+    return agregar(sessoes, t, vazioDesde[id]);
   }
-  vazioDesde[nome] = 0;
+  vazioDesde[id] = 0;
   return agregar(sessoes, t);
 }
 
 function estadoAtual() {
   const t = agora();
   return montar({
-    claude: agregarAgente('claude', claude.sessoes(t), t),
-    hermes: agregarAgente('hermes', sessoesHermes, t),
-    uso,
+    agentes: AGENTES.map((a) => Object.assign(
+      { id: a.id, nome: a.nome },
+      agregarAgente(a.id, a.sessoes(t), t),
+      // So quem tem fonte de uso carrega o campo. `uso` pode ser null (sem
+      // credencial, ou coleta pausada); protocolo.js omite o campo nesse caso.
+      a.uso ? { uso: a.uso() } : {},
+    )),
     agora: t,
   });
 }
@@ -177,29 +198,37 @@ function verificarAtivacaoDiaria() {
   }
 }
 
-function lerHermes() {
-  const db = hermes.abrir(CAMINHO_HERMES);
-  if (!db) { sessoesHermes = []; return; }
+// Hermes e Antigravity expoem a mesma interface (abrir/sessoesDoBanco), entao
+// a leitura e uma so. Banco ilegivel devolve lista vazia: o cartao daquele
+// agente mostra "sem dados" e os outros ficam intocados. Uma fonte quebrada
+// nunca pode derrubar as outras.
+function lerFonteSqlite(mod, caminho) {
+  const db = mod.abrir(caminho);
+  if (!db) return [];
   try {
-    sessoesHermes = hermes.sessoesDoBanco(db, agora());
+    return mod.sessoesDoBanco(db, agora());
   } catch (e) {
-    // Banco ilegivel: cartao do Hermes mostra "sem dados", tela do Claude
-    // intocada. Uma fonte quebrada nao pode derrubar a outra.
-    sessoesHermes = [];
+    return [];
   } finally {
     try { db.close(); } catch (e) {}
   }
+}
+
+function lerBancos() {
+  sessoesHermes = lerFonteSqlite(hermes, CAMINHO_HERMES);
+  sessoesAntigravity = lerFonteSqlite(antigravity, CAMINHO_ANTIGRAVITY);
   publicar();
 }
 
 servidor.escutar(PORTA);
 console.error(`[daemon] ouvindo em http://127.0.0.1:${PORTA} (ws em /ws)`);
 console.error(`[daemon] hermes: ${CAMINHO_HERMES}`);
+console.error(`[daemon] antigravity: ${CAMINHO_ANTIGRAVITY}`);
 if (pausado()) console.error('[uso] coleta pausada -- "npm run retomar-uso" para religar');
 
-lerHermes();
+lerBancos();
 coletarUso();
-setInterval(lerHermes, POLL_HERMES_MS);
+setInterval(lerBancos, POLL_HERMES_MS);
 setInterval(coletarUso, COLETA_USO_MS);
 setInterval(verificarAtivacaoDiaria, 30 * 1000);
 // O heartbeat tambem re-publica quando so o tempo passou: o decaimento de

@@ -36,9 +36,19 @@ void setup() {
   }
 
 #if HB_MODO_DEMO
+  // Tres agentes falsos, um de cada arte: o Clawd, o cavaleiro e o
+  // distintivo generico de uma harness que o firmware nao conhece. E o unico
+  // jeito de julgar o visual das tres sem daemon nenhum.
+  demoEstado.n = 3;
   demoEstado.conectado = true;
-  demoEstado.claude.model = "Opus 5";
-  demoEstado.hermes.model = "Hermes 4 70B";
+  demoEstado.agentes[0].id = "claude";
+  demoEstado.agentes[0].nome = "CLAUDE";
+  demoEstado.agentes[0].model = "Opus 5";
+  demoEstado.agentes[1].id = "hermes";
+  demoEstado.agentes[1].nome = "HERMES";
+  demoEstado.agentes[1].model = "Hermes 4 70B";
+  demoEstado.agentes[2].id = "antigravity";
+  demoEstado.agentes[2].nome = "ANTIGRAVITY";
   router.definirRede("MODO DEMO", "-");
 #else
   cliente.iniciar();
@@ -52,37 +62,43 @@ void loop() {
   // Cicla os estados a cada 6 s para julgar o visual sem daemon. Isola por
   // completo do caminho real: nada aqui roda quando HB_MODO_DEMO e 0.
   //
-  // Claude e Hermes tem ciclos DIFERENTES: o protocolo nao tem sinal
-  // equivalente a NEEDS_YOU para o Hermes (ele nao expoe "esperando
-  // aprovacao" - ver "Modelo de estado" no spec), entao usar o mesmo ciclo
-  // de 5 estados para os dois faria o demo mostrar um Hermes chamando o
-  // usuario e pulsando a borda ambar - um estado que o produto real nunca
-  // produz para ele. O ciclo do Hermes tem 4 estados, sem NEEDS_YOU.
+  // So o Claude tem NEEDS_YOU: nem o Hermes nem o Antigravity expoem
+  // "esperando aprovacao" (ver hermes.js e antigravity.js no daemon), entao
+  // dar o mesmo ciclo aos tres faria o demo mostrar uma borda ambar pulsando
+  // por um agente que nunca produz esse estado de verdade.
   static const hb::State cicloClaude[] = {hb::State::WORKING, hb::State::NEEDS_YOU,
                                           hb::State::DONE, hb::State::IDLE,
                                           hb::State::DISCONNECTED};
-  static const hb::State cicloHermes[] = {hb::State::WORKING, hb::State::DONE,
+  static const hb::State cicloOutros[] = {hb::State::WORKING, hb::State::DONE,
                                           hb::State::IDLE, hb::State::DISCONNECTED};
   const int i = (ms / 6000) % 5;
   const int j = (ms / 6000) % 4;
-  if (demoEstado.claude.state != cicloClaude[i]) {
-    demoEstado.claude.state = cicloClaude[i];
-    demoEstado.claude.since = demoEpoch;
-    demoEstado.claude.tool = (cicloClaude[i] == hb::State::WORKING) ? "Bash" : "";
-    demoEstado.claude.project = "Esp32";
-    demoEstado.claude.sessions = 2;
-    demoEstado.claude.contextPct = 34;
-    demoEstado.claude.message = "Permitir rodar git push?";
-    demoEstado.claude.usage.presente = true;
-    demoEstado.claude.usage.sessionPct = 62;
-    demoEstado.claude.usage.resetsAt = demoEpoch + 7080;
-    demoEstado.claude.usage.coletadoEm = demoEpoch;
+  const int k = (ms / 6000 + 2) % 4;   // defasado, para nao pulsarem juntos
+  if (demoEstado.agentes[0].state != cicloClaude[i]) {
+    demoEstado.agentes[0].state = cicloClaude[i];
+    demoEstado.agentes[0].since = demoEpoch;
+    demoEstado.agentes[0].tool = (cicloClaude[i] == hb::State::WORKING) ? "Bash" : "";
+    demoEstado.agentes[0].project = "Esp32";
+    demoEstado.agentes[0].sessions = 2;
+    demoEstado.agentes[0].contextPct = 34;
+    demoEstado.agentes[0].message = "Permitir rodar git push?";
+    demoEstado.agentes[0].usage.presente = true;
+    demoEstado.agentes[0].usage.sessionPct = 62;
+    demoEstado.agentes[0].usage.resetsAt = demoEpoch + 7080;
+    demoEstado.agentes[0].usage.coletadoEm = demoEpoch;
   }
-  if (demoEstado.hermes.state != cicloHermes[j]) {
-    demoEstado.hermes.state = cicloHermes[j];
-    demoEstado.hermes.since = demoEpoch;
-    demoEstado.hermes.contextPct = 12;
-    demoEstado.hermes.sessions = 1;
+  if (demoEstado.agentes[1].state != cicloOutros[j]) {
+    demoEstado.agentes[1].state = cicloOutros[j];
+    demoEstado.agentes[1].since = demoEpoch;
+    demoEstado.agentes[1].sessions = 1;
+    demoEstado.agentes[1].tokens = 4689993;
+  }
+  if (demoEstado.agentes[2].state != cicloOutros[k]) {
+    demoEstado.agentes[2].state = cicloOutros[k];
+    demoEstado.agentes[2].since = demoEpoch;
+    demoEstado.agentes[2].sessions = 2;
+    demoEstado.agentes[2].tool = "qa_specialist";
+    demoEstado.agentes[2].project = "TutorIA";
   }
   demoEpoch = 100000 + ms / 1000;
   hb::AppState& s = demoEstado;
@@ -101,8 +117,7 @@ void loop() {
   if (agoraReal == 0) {
     s = cliente.estado();
     s.conectado = false;
-    s.claude.state = hb::State::DISCONNECTED;
-    s.hermes.state = hb::State::DISCONNECTED;
+    for (uint8_t i = 0; i < s.n; i++) s.agentes[i].state = hb::State::DISCONNECTED;
     agora = 0;
   } else {
     s = hb::aplicarTempo(cliente.estado(), agoraReal, cliente.epochUltimaMensagem());
@@ -133,8 +148,27 @@ void loop() {
     // ele e' orientado a borda e depende das amostras "sem dedo" para
     // reconhecer a soltura. Alimentar so quando ha toque quebraria todo
     // gesto.
-    router.processar(detector.alimentar((int16_t)tx, (int16_t)ty, z, millis()), s);
+    const hb::Gesto g = detector.alimentar((int16_t)tx, (int16_t)ty, z, millis());
+    router.processar(g, s, detector.toqueX(), detector.toqueY());
     if (i < kAmostrasPorQuadro - 1) delay(kAtrasoAmostraMs);
+  }
+
+  // Recalibracao pedida pelo botao do diagnostico. Roda aqui, fora do laco de
+  // amostragem, porque bloqueia por varios segundos esperando os quatro
+  // toques -- alimentar o detector no meio disso nao faria sentido.
+  if (router.consumirPedidoRecalibrar()) {
+    touchcal::executar(tft);
+    uint16_t cal[5];
+    // Aplica ja as constantes novas: sem isto o toque continuaria usando a
+    // calibracao velha ate o proximo boot, e o teste logo apos calibrar
+    // (justamente a hora em que o usuario quer conferir) mentiria.
+    if (touchcal::carregar(cal)) tft.setTouch(cal);
+    // Detector zerado: o dedo ficou encostado durante a calibracao e o
+    // relogio andou segundos dentro dela. Sem isto o primeiro gesto depois
+    // de calibrar sairia errado (uma soltura fantasma, ou um TOQUE_LONGO
+    // disparado pelo tempo que passou dentro do calibrateTouch).
+    detector = hb::DetectorGesto();
+    router.repintarTudo();
   }
 
   router.desenhar(s, agora, ms);

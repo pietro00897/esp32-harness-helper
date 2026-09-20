@@ -1,7 +1,11 @@
 # ESP32 Help Buddy — estado do firmware e do daemon
 
-**Data:** 2026-08-31
-**Branch:** `daemon-v1`
+> **Comece pelo [`README.md`](../README.md) da raiz:** ele tem a ligação dos
+> pinos, a instalação passo a passo e o roteiro de diagnóstico. Este documento
+> é o registro de estado do projeto, não o manual.
+
+**Data:** 2026-09-20
+**Branch:** `main`
 **Spec:** [`docs/superpowers/specs/2026-08-28-esp32-help-buddy-design.md`](superpowers/specs/2026-08-28-esp32-help-buddy-design.md)
 **Plano do firmware:** [`docs/superpowers/plans/2026-08-28-firmware-esp32.md`](superpowers/plans/2026-08-28-firmware-esp32.md)
 **Plano do daemon:** [`.superpowers/sdd/2026-08-31-daemon-node/`](../.superpowers/sdd/2026-08-31-daemon-node/)
@@ -9,13 +13,23 @@
 ## O que existe
 
 Os dois lados do sistema estão completos: o firmware do ESP32 e o daemon Node
-que fala com ele e com o Claude Code.
+que fala com ele e com as harness de código do PC.
+
+**Os agentes são uma lista, não campos fixos.** O daemon decide quais e
+quantos existem (hoje Claude Code, Hermes e Antigravity, teto de 4) e em que
+ordem; o firmware desenha o que chegar e só conhece `id` para escolher tema e
+mascote — id desconhecido ganha um distintivo genérico com a inicial. Somar
+outra harness é uma linha no vetor `AGENTES` de `daemon/src/principal.js` mais
+um módulo de fonte, sem tocar no firmware.
 
 ### Firmware
 
-- **93 asserções** de lógica pura, rodando **no próprio ESP32** e verificadas
-  por `firmware/test.sh`
+- **asserções de lógica pura** rodando **no próprio ESP32**, verificadas por
+  `firmware/test.sh` (inclui o parse da lista de agentes, a navegação sobre N
+  telas e o alvo do botão de recalibrar)
 - Animações oficiais do Clawd, todas as quatro poses
+- Botão **RECALIBRAR TOQUE** na tela de diagnóstico: refaz a calibração pelo
+  próprio aparelho, sem PC e sem reiniciar
 - **Build real: 45% da flash, 15% da RAM** (medido nesta rodada:
   1.419.167 de 3.145.728 bytes de flash; 49.784 de 327.680 bytes de RAM)
 
@@ -29,13 +43,21 @@ bash test.sh COM13              # roda a suite de logica no ESP32
 
 ### Daemon
 
-- **65 testes, todos passando** (`cd daemon && npm test`), cobrindo a
+- **135 testes, todos passando** (`cd daemon && npm test`), cobrindo a
   máquina de estados, a tradução de eventos de hook, a coleta de uso da API,
-  a leitura do Hermes e o instalador de hooks
-- **8 módulos**: máquina de estados com decaimento e timeout, agregação
-  entre sessões, tradução de eventos do Claude Code, leitura do `state.db`
-  do Hermes, coleta da barra de 5h/7d, protocolo do WebSocket, servidor, e
+  a leitura do Hermes e do Antigravity, o protocolo e o instalador de hooks
+- Módulos: máquina de estados com decaimento e timeout, agregação entre
+  sessões, tradução de eventos do Claude Code, leitura do `state.db` do
+  Hermes, leitura do `conversation_summaries.db` do Antigravity, coleta da
+  barra de 5h/7d, janela das 4h, protocolo do WebSocket, servidor, pausa e
   o instalador de hooks (`instalar.js`)
+
+Duas descobertas do banco do Antigravity que viraram código (ambas medidas,
+não deduzidas — veja os comentários em `src/antigravity.js`): o `status`
+oscila `RUNNING`/`IDLE` várias vezes por minuto dentro de **uma** tarefa,
+então quem manda é `not_fully_idle`; e conversas nascem com o `DateTime` zero
+do .NET (`0001-01-01`), que o `Date.parse` aceita — aceitá-lo daria um
+cronômetro de meio milhão de horas na tela.
 
 ```bash
 cd daemon && npm start
@@ -74,6 +96,11 @@ No primeiro boot com NVS vazia a placa mostra quatro miras magenta e
 espera. Toque no centro de cada uma, veja "Calibrado e salvo", e
 **resete de novo**: a calibração não pode reaparecer. Se reaparecer, a
 persistência falhou e isso é um defeito a reportar.
+
+Depois disso, refazer não precisa mais de PC: toque longo (2 s) abre o
+diagnóstico, que tem um botão **RECALIBRAR TOQUE**. O botão é grande de
+propósito, mas não é infalível — se a calibração inverter os eixos, nenhum
+alvo parado resolve e aí é `esptool erase-region 0x9000 0x5000`.
 
 ### 4. Instalar os hooks do Claude Code
 

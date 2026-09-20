@@ -17,37 +17,44 @@ test('do hook cru ao objeto do fio, sem perder campo', () => {
 
   const uso = { session_pct: 62, resets_at: 1755000000, week_pct: 41, collected_at: 1005 };
   const o = montar({
-    claude: agregar(c.sessoes(1010), 1010),
-    hermes: agregar([], 1010, 900),
-    uso, agora: 1010,
+    agentes: [
+      Object.assign({ id: 'claude', nome: 'CLAUDE', uso }, agregar(c.sessoes(1010), 1010)),
+      Object.assign({ id: 'hermes', nome: 'HERMES' }, agregar([], 1010, 900)),
+    ],
+    agora: 1010,
   });
   const v = JSON.parse(JSON.stringify(o));
 
   assert.equal(v.t, 1010);
-  assert.equal(v.agents.claude.state, 'WORKING');
-  assert.equal(v.agents.claude.tool, 'Bash');
-  assert.equal(v.agents.claude.project, 'Esp32');
-  assert.equal(v.agents.claude.model, 'Opus 5');
-  assert.equal(v.agents.claude.since, 1010);
-  assert.equal(v.agents.claude.sessions, 1);
-  assert.equal(v.agents.claude.usage.session_pct, 62);
-  assert.equal(v.agents.claude.usage.collected_at, 1005);
-  assert.equal(v.agents.hermes.state, 'DISCONNECTED');
-  assert.equal(v.agents.hermes.since, 900);
-  assert.equal(v.agents.hermes.usage, undefined);
+  const claude = v.agents.find((a) => a.id === 'claude');
+  const hermes = v.agents.find((a) => a.id === 'hermes');
+  assert.equal(claude.state, 'WORKING');
+  assert.equal(claude.tool, 'Bash');
+  assert.equal(claude.project, 'Esp32');
+  assert.equal(claude.model, 'Opus 5');
+  assert.equal(claude.since, 1010);
+  assert.equal(claude.sessions, 1);
+  assert.equal(claude.usage.session_pct, 62);
+  assert.equal(claude.usage.collected_at, 1005);
+  assert.equal(hermes.state, 'DISCONNECTED');
+  assert.equal(hermes.since, 900);
+  assert.equal(hermes.usage, undefined);
 });
 
 test('os nomes de campo do fio sao exatamente os que o firmware parseia', () => {
   // Contra firmware/libraries/helpbuddy_core/protocol.h. Um nome a mais aqui e
   // ruido; um a menos e um campo que o firmware desenha como default, calado.
   const o = montar({
-    claude: agregar([], 1, 1), hermes: agregar([], 1, 1),
-    uso: { session_pct: 1, resets_at: 2e9, week_pct: 3, collected_at: 4 }, agora: 1,
+    agentes: [Object.assign(
+      { id: 'claude', nome: 'CLAUDE',
+        uso: { session_pct: 1, resets_at: 2e9, week_pct: 3, collected_at: 4 } },
+      agregar([], 1, 1))],
+    agora: 1,
   });
   assert.deepEqual(Object.keys(o).sort(), ['agents', 't']);
-  assert.deepEqual(Object.keys(o.agents).sort(), ['claude', 'hermes']);
-  assert.deepEqual(Object.keys(o.agents.claude).sort(),
-    ['context_pct', 'message', 'model', 'project', 'sessions', 'since', 'state', 'tokens', 'tool', 'usage']);
-  assert.deepEqual(Object.keys(o.agents.claude.usage).sort(),
+  assert.deepEqual(Object.keys(o.agents[0]).sort(),
+    ['context_pct', 'id', 'message', 'model', 'name', 'project', 'sessions',
+     'since', 'state', 'tokens', 'tool', 'usage']);
+  assert.deepEqual(Object.keys(o.agents[0].usage).sort(),
     ['collected_at', 'resets_at', 'session_pct', 'week_pct']);
 });

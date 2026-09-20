@@ -1,16 +1,19 @@
 #pragma once
 #include <TFT_eSPI.h>
 
+#include <string>
+
 #include "agent_state.h"
 #include "theme.h"
 
 namespace ui {
 
-// Faixa de titulo comum as telas do Claude e do Hermes: nome do agente a
-// esquerda, modelo a direita, sobre a cor de acento do tema. Definida em
-// screen_claude.cpp. Compartilhada para que as duas telas fiquem alinhadas
-// pixel a pixel - trocar de tela com um swipe nao deve mexer no cabecalho.
-void faixaTitulo(TFT_eSPI& tft, const hb::Tema& t, const std::string& modelo);
+// Faixa de titulo comum a todas as telas de agente: nome a esquerda, modelo a
+// direita, sobre a cor de acento do tema. Compartilhada para que as telas
+// fiquem alinhadas pixel a pixel - trocar de agente com um swipe nao deve
+// mexer no cabecalho.
+void faixaTitulo(TFT_eSPI& tft, const hb::Tema& t, const std::string& nome,
+                 const std::string& modelo);
 
 // Desenha um sprite RGB565 com mascara de 1 bit. Pixels mascarados recebem
 // `fundo`, e nao sao pulados: pular deixaria rastro do frame anterior.
@@ -35,7 +38,7 @@ struct Anim {
 // do mesmo tamanho e no mesmo lugar quando o estado muda: cada animacao tem um
 // recorte de tamanho diferente (o pulo do TERMINOU e 30 celulas de altura, o
 // Clawd parado tem 16). Estas quatro constantes sao a uniao dos recortes das
-// cinco animacoes que usamos, e um static_assert em screen_claude.cpp trava a
+// cinco animacoes que usamos, e um static_assert em arte.cpp trava a
 // compilacao se alguma nao couber.
 namespace palco {
 static const int kCol0 = 15;   // primeira coluna usada
@@ -43,6 +46,17 @@ static const int kLin0 = 7;    // primeira linha usada
 static const int kLarg = 34;   // celulas
 static const int kAlt = 30;
 }  // namespace palco
+
+// Lado do distintivo generico a escala 4, em pixels. Igual a largura do
+// cavaleiro para que trocar de agente nao mova o texto ao lado.
+static const int kLadoDistintivo = 112;
+
+// Qual arte pertence a qual agente. GENERICO e o caso das harness que o
+// firmware nao conhece: elas ganham um distintivo com a inicial, e nao um
+// mascote emprestado de outro agente.
+enum class Arte : uint8_t { CLAWD, CAVALEIRO, GENERICO };
+Arte arteDoAgente(const std::string& id);
+int larguraMascote(const std::string& id, int esc);
 
 // Desenha `quadro` de `a` com `esc` pixels por celula, com o canto do PALCO
 // (nao do recorte) em (x, y). Pinta a caixa inteira do palco em todo quadro,
@@ -52,17 +66,25 @@ static const int kAlt = 30;
 void desenharAnim(TFT_eSPI& tft, const Anim& a, int quadro,
                   int x, int y, int esc, uint16_t fundo);
 
-// A animacao de cada estado, e o quadro dela no instante `ms`. Compartilhados
-// com screen_both.cpp para que a tela dupla mostre o mesmo que a individual.
+// A animacao de cada estado, e o quadro dela no instante `ms`.
 const Anim& animDoEstado(hb::State s);
 int quadroDoEstado(hb::State s, uint32_t ms);
 
-void desenharClaude(TFT_eSPI& tft, const hb::AppState& s,
+// O mascote do agente, seja ele qual for, com o canto superior esquerdo em
+// (x, y). `esc` e a escala (4 na tela cheia, 2 na "Todos").
+void desenharMascote(TFT_eSPI& tft, const hb::AgentState& a, uint32_t ms,
+                     int x, int y, int esc, const hb::Tema& t);
+
+// Tela cheia de um agente. Nao existe mais uma funcao por agente: o tema e o
+// mascote saem do proprio AgentState.
+void desenharAgente(TFT_eSPI& tft, const hb::AgentState& a, const hb::Tema& t,
                     uint32_t agoraEpoch, uint32_t ms, bool completo);
-void desenharHermes(TFT_eSPI& tft, const hb::AppState& s,
-                    uint32_t agoraEpoch, uint32_t ms, bool completo);
-void desenharAmbos(TFT_eSPI& tft, const hb::AppState& s,
+
+// Todos os agentes empilhados, um cartao compacto cada. A altura do cartao sai
+// de quantos agentes existem.
+void desenharTodos(TFT_eSPI& tft, const hb::AppState& s,
                    uint32_t agoraEpoch, uint32_t ms, bool completo);
+
 // `completo` segue a mesma convencao das outras telas: true so no primeiro
 // quadro apos entrar no diagnostico (repinta o fundo e o rotulo fixo);
 // false nos quadros seguintes, quando so os campos que mudam sao
@@ -74,19 +96,38 @@ void desenharDiagnostico(TFT_eSPI& tft, const char* ssid, const char* ip,
 class Router {
  public:
   explicit Router(TFT_eSPI& tft) : tft_(tft) {}
-  void processar(hb::Gesto g, const hb::AppState& s);
+  // `toqueX`/`toqueY` vem de hb::DetectorGesto::toqueX()/toqueY() e so sao
+  // lidos quando `g` e' TOQUE: servem para os alvos de toque (hoje, o botao
+  // de recalibrar da tela de diagnostico). A navegacao ignora a posicao.
+  void processar(hb::Gesto g, const hb::AppState& s, int16_t toqueX, int16_t toqueY);
   void desenhar(const hb::AppState& s, uint32_t agoraEpoch, uint32_t ms);
   void definirRede(const char* ssid, const char* ip) { ssid_ = ssid; ip_ = ip; }
-  hb::Tela tela() const { return tela_; }
+  uint8_t tela() const { return tela_; }
+
+  // O Router nao roda a calibracao: ela e' bloqueante e mexe em NVS e no
+  // TFT_eSPI (touchcal.h), coisas que nao cabem em quem so decide telas.
+  // Ele so registra a intencao; quem executa e' o loop principal, que
+  // consome o pedido (le e zera de uma vez).
+  bool consumirPedidoRecalibrar() {
+    const bool p = pedidoRecalibrar_;
+    pedidoRecalibrar_ = false;
+    return p;
+  }
+  // Depois de uma calibracao a tela inteira foi sobrescrita pelas miras;
+  // isto forca o proximo desenho a repintar tudo em vez de so os campos.
+  void repintarTudo() { precisaCompleto_ = true; }
 
  private:
-  void ir(hb::Tela destino, int direcao);
-  void wipe(hb::Tela destino, int direcao);
-  void desenharPontos();
+  void ir(uint8_t destino, int direcao, const hb::AppState& s);
+  void wipe(uint16_t cor, int direcao);
+  void desenharPontos(uint8_t nTelas);
   void desenharBordaAlerta(const hb::AppState& s, uint32_t ms);
+  // O tema da tela atual: o do agente quando a tela e de um agente, e o do
+  // primeiro agente na tela "Todos" (e no caso degenerado de lista vazia).
+  const hb::Tema& temaAtual(const hb::AppState& s) const;
 
   TFT_eSPI& tft_;
-  hb::Tela tela_ = hb::Tela::CLAUDE;
+  uint8_t tela_ = 0;
   bool precisaCompleto_ = true;
   bool alertaReconhecido_ = false;
   // Rastreia se a borda de alerta foi desenhada (visivel) no quadro
@@ -94,10 +135,11 @@ class Router {
   // descida (alerta acabou de ser reconhecido ou de se encerrar).
   bool bordaVisivelAnterior_ = false;
   bool diagnostico_ = false;
-  hb::State claudeAnterior_ = hb::State::DISCONNECTED;
-  // Hermes nao tem estado NEEDS_YOU no protocolo (so o Claude chama o
-  // usuario), entao nao ha "hermesAnterior_" a rastrear: nunca haveria uma
-  // transicao para auto-navegar.
+  bool pedidoRecalibrar_ = false;
+  // Estado de cada agente no quadro anterior, para detectar a ENTRADA em
+  // NEEDS_YOU. Antes so o Claude podia chamar e bastava uma variavel; agora
+  // qualquer agente pode, entao e um por posicao da lista.
+  hb::State anteriores_[hb::kMaxAgentes] = {};
   const char* ssid_ = "";
   const char* ip_ = "";
 };
