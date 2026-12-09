@@ -8,6 +8,23 @@ Hoje vêm três de fábrica: **Claude Code**, **Hermes Agent** e **Antigravity**
 Acrescentar outra harness é uma linha no daemon — o firmware não conhece
 nenhuma delas pelo nome (veja [`daemon/README.md`](daemon/README.md)).
 
+> **In English:** a desk companion built on an ESP32 with a 2.4" ILI9341 touch
+> display. A small Node.js daemon on the PC watches AI coding agents (Claude Code,
+> Hermes Agent, Antigravity) and streams their state over WiFi/WebSocket; the
+> firmware draws an animated mascot per agent, shows when one is waiting for
+> you, and shows the Claude 5-hour usage window.
+
+### Destaques técnicos
+
+- **Firmware em C++ (Arduino/ESP32):** tela TFT SPI com TFT_eSPI, touch XPT2046
+  com calibração própria, gestos de deslizar e animações em sprites.
+- **Lógica separada do hardware:** a biblioteca `helpbuddy_core` (estado dos
+  agentes, protocolo, gestos) é testada com asserções de lógica que rodam dentro do ESP32.
+- **Daemon Node.js:** recebe hooks HTTP do Claude Code, lê os bancos SQLite do
+  Hermes e do Antigravity e publica tudo por WebSocket; 100+ testes com `node:test`.
+- **Protótipo físico funcionando:** ESP32 DevKit V1 + display em protoboard, com a
+  fiação documentada na seção 2.
+
 ```
 ┌──────────────┐  hooks (HTTP)   ┌──────────────────────┐  WebSocket   ┌──────────────┐
 │ Claude Code  │ ──────────────▶ │                      │ ───────────▶ │              │
@@ -427,3 +444,10 @@ Leitura adicional: [`daemon/README.md`](daemon/README.md) (detalhes do daemon),
 - **Backlight sem controle:** o pino `LED` da tela está fixo no `3V3`. Controlar o brilho por PWM (`D26`) depende de um teste de bancada ainda não feito.
 - **Rede local sem autenticação:** o daemon escuta em todas as interfaces na porta 8787 e aceita conexões de qualquer dispositivo da sua rede local. Use só em rede de casa/confiável.
 - **Windows-only:** o instalador de autostart, a bandeja e os caminhos do Hermes assumem Windows.
+
+## Créditos da arte
+
+As animações do mascote do Claude foram convertidas a partir da arte oficial do
+Clawd, da Anthropic, e o ícone do Hermes vem da arte do Hermes Agent. Essas
+artes pertencem aos seus donos e estão aqui só para uso pessoal neste
+protótipo. O código do projeto é de autoria própria.
